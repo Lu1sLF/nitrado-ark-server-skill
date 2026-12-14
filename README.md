@@ -45,6 +45,15 @@ Just talk to Claude:
 
 When Claude's done, it tells you what changed (old → new) and confirms the server restarted.
 
+
+## Desktop app (optional)
+
+`app/index.html` is **ARK Server Control**, a desktop app that runs as a Claude artifact. You type what you want in plain English, preview the exact setting changes, then apply them and restart the server in one click. It also has Start/Stop/Restart buttons and a searchable list of every setting.
+
+- Install it from the Claude desktop app (**Install as app**). It needs "full access" so it can reach Nitrado from your computer.
+- Connect it with a Nitrado **long-life token** (create one with the *service* scope in the Developer Portal on nitrado.net). The token stays on your computer in `~/.ark-server-control/`.
+- It uses Nitrado's official API (`api.nitrado.net`), so Chrome doesn't need to be open.
+
 ## Notes
 
 - **Microsoft Store / Xbox (Evolved):** these servers are rented in the **Nitrado app** from the Microsoft Store, not on the website. Credits bought on Nitrado's website can't be used for Xbox servers.
@@ -58,6 +67,7 @@ When Claude's done, it tells you what changed (old → new) and confirms the ser
 nitrado-ark-server/
   SKILL.md                 # the skill instructions Claude follows
 nitrado-ark-server.skill   # packaged version for uploading to Claude
+app/index.html             # ARK Server Control desktop app
 ```
 
 Not affiliated with Nitrado or Studio Wildcard.
