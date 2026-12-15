@@ -46,19 +46,17 @@ Just talk to Claude:
 When Claude's done, it tells you what changed (old → new) and confirms the server restarted.
 
 
-## Desktop app (optional)
+## The app (simple)
 
-`app/index.html` is **ARK Server Control**, a desktop app that runs as a Claude artifact (install it from the Claude desktop app with **Install as app**). It is built for **ARK: Survival Evolved**, including Nitrado Xbox servers.
+`app/index.html` is **ARK Server Control**, a one-page helper that runs as a Claude artifact:
 
-- **Plan and preview:** load Game.ini from the server, or paste it if Nitrado's file API can't reach it. Every change goes into one draft with a full preview, a diff, validation, and a status for each setting: Confirmed, Pending, Unsupported or Manual.
-- **Breeding:** incubation, grow-up time, mating cooldown and imprint per care for 120+ creatures, using Survival Evolved times from the ARK wiki, with a check that one care gives 100% imprint before the baby grows up.
-- **Engrams:** per-level `EngramEntryAutoUnlocks` for every non-boss engram, with no boss Tek.
-- **Supply drops:** a loot editor that writes real `ConfigOverrideSupplyCrateItems` tables for white through red crates, ringed crates, caves and deep-sea crates on the map it detects. It keeps `SupplyCrateLootQualityMultiplier` at 1.0 so quality isn't doubled.
-- **Safety:** it backs up the server file and the draft before saving, re-reads the file to verify the save, and never restarts the server unless you press Restart and confirm.
+1. Paste your current **Game.ini** from Nitrado (Expert mode → Config files → Game.ini).
+2. Type what you want in plain English.
+3. You get the finished file to copy back into Nitrado, plus a list of what was put in, what to change yourself in Nitrado's General settings, and what was **not** put in and why.
 
-Connect it with a Nitrado **long-life token** that has only the *service* scope (create one at server.nitrado.net/usa/developer/tokens). The token stays on your computer in `~/.ark-server-control/`. Turn on **Expert mode** in Nitrado so your Game.ini edits are kept.
+It only uses Survival Evolved options and checks the result before telling you anything was done: Ascended-only settings, unknown items and broken lines are left out and listed. It adds per-level engram unlocks without boss Tek from the wiki's engram list, and checks that one cuddle gives 100% imprint for every creature. Nothing changes on your server until you paste the file into Nitrado and restart.
 
-To rebuild the app from source, run `python3 app/src/build.py`. Engram, item, crate and breeding data come from the ARK wiki (CC BY-NC-SA).
+The older, bigger version (Nitrado API, loot editor, breeding table) is in `app/advanced/`.
 
 ## Notes
 

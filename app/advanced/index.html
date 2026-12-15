@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARK Server Control</title>
+<meta name="claude:search" content="A desktop app for running an ARK: Survival Evolved server hosted on Nitrado, including Xbox servers. It builds a complete Game.ini from your current file, shows a breeding and imprint preview per creature, adds per-level engram unlocks without boss Tek, and has a custom supply drop loot editor for every crate colour, cave and deep-sea crate. Every setting is labelled confirmed, pending, unsupported or manual, with backups, validation and a copy-ready preview; nothing restarts the server without approval. A dark jungle-themed server manager.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0e1f18;--panel:#152b22;--line:#244236;--ink:#e8f1ea;--dim:#9db5a8;--acc:#3fe0c5;--warn:#ffb347;--bad:#ff6b6b;--ok:#5ee68f;--man:#8fb8ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Rajdhani,Inter,sans-serif;line-height:1.05;margin:0}
+button,input,textarea,select{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:600}
+button.go{background:var(--acc);color:#05231c;border-color:var(--acc)}button.danger{border-color:var(--bad);color:var(--bad)}button.sm{min-height:34px;padding:0 10px;font-size:14px}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input,textarea,select{font-size:16px;background:#0b1913;border:1px solid var(--line);border-radius:10px;padding:9px 11px;width:100%}
+input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:var(--acc)}
+textarea.code,pre.code{font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto}
+.wrap{max-width:1180px;margin:0 auto;padding:18px 18px 60px}.muted{color:var(--dim)}.small{font-size:14px}[hidden]{display:none!important}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin-top:18px}.card h2{font-size:28px;margin-bottom:6px}
+.msg{margin-top:12px;padding:11px 14px;border-radius:10px;background:#0b1913;border:1px solid var(--line)}.msg.err{border-color:var(--bad);color:#ffd0d0}.msg.okm{border-color:var(--ok)}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 9px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+.t-confirmed{color:var(--ok)}.t-pending{color:var(--warn)}.t-unsupported{color:var(--bad)}.t-manual{color:var(--man)}.t-calc{color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 8px;border-top:1px solid var(--line);vertical-align:top}th{color:var(--dim);font-weight:600;border-top:0}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:linear-gradient(160deg,#16392b,#0e1f18 70%);border-bottom:1px solid var(--line)}
+.top .wrap{padding-bottom:18px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.top canvas{width:60px;height:60px;border-radius:14px;flex:none}.top h1{font-size:clamp(30px,4.5vw,44px)}.who{flex:1 1 260px}
+.pill{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;padding:4px 12px;border-radius:99px;background:#0b1913;border:1px solid var(--line)}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--dim)}.pill.on i{background:var(--acc)}.pill.off i{background:var(--bad)}.pill.busy i{background:var(--warn)}
+nav.tabs{display:flex;gap:6px;overflow-x:auto;padding:12px 18px 0;max-width:1180px;margin:0 auto}
+nav.tabs a{flex:none;padding:10px 14px;border-radius:10px 10px 0 0;color:var(--dim);text-decoration:none;font-weight:600;border:1px solid transparent;border-bottom:0}
+nav.tabs a[aria-current=page]{color:var(--ink);background:var(--panel);border-color:var(--line)}
+</style>
+<header class="top"><div class="wrap">
+  <canvas id="icon" width="256" height="256" aria-hidden="true"></canvas>
+  <div class="who">
+    <h1 id="srvName">ARK Server Control</h1>
+    <div style="margin-top:8px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <span class="pill" id="status"><i></i><span>Not connected</span></span>
+      <span class="pill" id="mapPill" hidden><span id="mapName"></span></span>
+      <span class="muted small" id="game"></span>
+    </div>
+  </div>
+  <div class="row" id="ctl" hidden style="margin:0">
+    <button id="bRestart">Restart server</button>
+    <button id="bStop" class="danger">Stop</button>
+    <button id="bRefresh">Refresh</button>
+  </div>
+</div>
+<nav class="tabs" id="tabs" hidden>
+  <a href="#plan">Plan and preview</a><a href="#breeding">Breeding</a><a href="#engrams">Engrams and XP</a><a href="#loot">Supply drops</a><a href="#file">Game.ini access</a><a href="#panel">Panel settings</a>
+</nav>
+</header>
+
+<main class="wrap">
+<div id="restartMsg"></div>
+
+<section class="card" id="gate" hidden>
+  <h2>Open this in the desktop app</h2>
+  <p class="muted">This app talks to Nitrado from your computer, so it only works when installed from the Claude desktop app.</p>
+  <div id="gateBtn"></div>
+</section>
+
+<section class="card" id="setup" hidden>
+  <h2>Connect your Nitrado account</h2>
+  <ol>
+    <li>Go to <a href="https://server.nitrado.net/usa/developer/tokens" style="color:var(--acc)">server.nitrado.net/usa/developer/tokens</a> and sign in.</li>
+    <li>Create a <b>long-life token</b> with only the <b>service</b> scope ticked.</li>
+    <li>Paste it below. It's saved only on this computer, in a <code>.ark-server-control</code> folder in your home folder.</li>
+  </ol>
+  <form id="tokForm" class="row">
+    <input id="tok" type="password" autocomplete="off" placeholder="Paste your Nitrado token" style="flex:1 1 280px" aria-label="Nitrado token">
+    <button class="go">Connect</button>
+  </form>
+  <div id="setupMsg"></div>
+</section>
+
+<section class="card" id="pick" hidden>
+  <h2>Pick your server</h2>
+  <select id="svc" aria-label="Server"></select>
+  <div class="row"><button class="go" id="bPick">Use this server</button></div>
+</section>
+
+<!-- ============ PLAN ============ -->
+<style>
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px}
+.step{background:#0b1913;border:1px solid var(--line);border-radius:12px;padding:12px 14px}.step b{display:block}
+.diff{border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:280px;font:13px/1.5 ui-monospace,Consolas,monospace;margin-top:10px}
+.diff div{padding:2px 12px;white-space:pre-wrap;overflow-wrap:anywhere}.diff .add{background:#123d31;color:#bff5e8}.diff .del{background:#3d1717;color:#ffd0d0}
+.val li{margin:4px 0}.val .e{color:#ffd0d0}.val .w{color:#ffe0b0}.val .o{color:#c8f7d8}
+#draft{min-height:420px;resize:vertical}
+</style>
+<div data-tab="plan" hidden>
+  <section class="card">
+    <h2>Plan and preview</h2>
+    <p class="muted small">Nothing here touches your server until you press <b>Save to server</b>, and the server never restarts unless you press <b>Restart server</b> yourself.</p>
+    <div class="steps">
+      <div class="step"><b>1. Starting file</b><span class="small muted" id="srcInfo">No Game.ini loaded yet.</span></div>
+      <div class="step"><b>2. Build changes</b><span class="small muted">Baseline, breeding, engrams and supply drops all add to one draft.</span></div>
+      <div class="step"><b>3. Check</b><span class="small muted" id="valInfo">Validation runs on every change.</span></div>
+      <div class="step"><b>4. Save, verify, restart</b><span class="small muted" id="saveInfo">Saved only after a re-read matches.</span></div>
+    </div>
+    <div class="row">
+      <button id="bLoadSrv" class="go">Load Game.ini from server</button>
+      <button id="bShowPaste">Paste my Game.ini instead</button>
+      <button id="bBaseline">Add my baseline settings</button>
+    </div>
+    <div id="pasteBox" hidden>
+      <textarea id="pasteIn" class="code" rows="10" spellcheck="false" placeholder="Paste the whole Game.ini from Nitrado here (Expert mode → Game.ini)"></textarea>
+      <div class="row"><button class="go" id="bUsePaste">Use pasted file</button><span class="small muted">A copy is backed up on this PC first.</span></div>
+    </div>
+    <div id="planMsg"></div>
+  </section>
+
+  <section class="card">
+    <h2>Status</h2>
+    <p class="small muted"><span class="tag t-confirmed">Confirmed</span> saved and re-read from the server (or from a copy you pasted back) &nbsp; <span class="tag t-pending">Pending</span> in the draft, not saved yet &nbsp; <span class="tag t-unsupported">Unsupported</span> not possible in Survival Evolved &nbsp; <span class="tag t-manual">Manual</span> needs you to do something &nbsp; <span class="tag t-calc">Checked</span> worked out from the numbers</p>
+    <div class="scroll"><table id="statusTbl"><thead><tr><th>What</th><th>Wanted</th><th>Draft</th><th>Server</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Describe a change</h2>
+    <p class="small muted">Plain English goes into the draft only. Nothing is saved.</p>
+    <textarea id="ask" rows="3" placeholder="e.g. make raptor saddles more common in red drops"></textarea>
+    <div class="row"><button id="bAsk">Add to draft</button><span class="muted small" id="askState"></span></div>
+    <div id="askMsg"></div>
+  </section>
+
+  <section class="card">
+    <h2>Complete Game.ini preview</h2>
+    <div class="row" style="margin-top:4px">
+      <button id="bCopy">Copy whole file</button>
+      <button id="bSaveLocal">Save draft on this PC</button>
+      <button id="bResetDraft">Undo all draft changes</button>
+    </div>
+    <ul class="val small" id="valList"></ul>
+    <div id="diffBox"></div>
+    <textarea id="draft" class="code" spellcheck="false" aria-label="Complete Game.ini draft" style="margin-top:12px"></textarea>
+    <div class="row">
+      <button class="go" id="bSaveSrv">Save to server and verify</button>
+      <span class="small muted">Backs up the server's file and this draft on this PC, uploads, then re-reads to confirm. No restart.</span>
+    </div>
+    <details style="margin-top:14px"><summary>Can't save from here? Verify a manual paste</summary>
+      <p class="small muted">Copy the file above, paste it into Nitrado's Game.ini (Expert mode) and save there. Then copy what Nitrado shows and paste it here to confirm it matches.</p>
+      <textarea id="verifyIn" class="code" rows="6" spellcheck="false"></textarea>
+      <div class="row"><button id="bVerifyPaste">Check pasted copy</button></div>
+    </details>
+    <div id="saveMsg"></div>
+  </section>
+</div>
+
+<!-- ============ BREEDING ============ -->
+<style>
+.grid5{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.grid5 label{font-size:14px;color:var(--dim)}
+td.yes{color:var(--ok)}td.no{color:var(--bad);font-weight:600}
+</style>
+<div data-tab="breeding" hidden>
+  <section class="card">
+    <h2>Breeding preview</h2>
+    <p class="small muted">Survival Evolved breeding times from the ARK wiki, at official 1x rates, scaled by the values below. Imprint uses the wiki's formula: per care = 100% × ImprintAmount ÷ floor(grow-up time ÷ care interval), capped at 100%, where care interval = 8h × BabyCuddleIntervalMultiplier. Care is first asked for one cuddle interval after birth.</p>
+    <div class="grid5" style="margin-top:10px">
+      <div><label for="bMate">MatingIntervalMultiplier</label><input id="bMate" inputmode="decimal"></div>
+      <div><label for="bHatch">EggHatchSpeedMultiplier</label><input id="bHatch" inputmode="decimal"></div>
+      <div><label for="bMature">BabyMatureSpeedMultiplier</label><input id="bMature" inputmode="decimal"></div>
+      <div><label for="bCuddle">BabyCuddleIntervalMultiplier</label><input id="bCuddle" inputmode="decimal"></div>
+      <div><label for="bImprint">BabyImprintAmountMultiplier</label><input id="bImprint" inputmode="decimal"></div>
+    </div>
+    <div class="row">
+      <label class="small muted" for="mateTarget">Longest mating cooldown (hours)</label>
+      <input id="mateTarget" inputmode="decimal" style="width:110px" placeholder="e.g. 2">
+      <button class="sm" id="bMateCalc">Work out multiplier</button>
+      <span class="small muted" id="mateOut"></span>
+    </div>
+    <div class="row"><button class="go" id="bBreedApply">Put these values in the draft</button><label class="small"><input type="checkbox" id="allDinos"> Show all creatures</label></div>
+    <div id="breedSummary"></div>
+    <div class="scroll" style="margin-top:10px"><table id="breedTbl"><thead><tr><th>Creature</th><th>Egg / pregnancy</th><th>Grows up in</th><th>Mating cooldown</th><th>Care every</th><th>Imprint per care</th><th>100% in one care?</th></tr></thead><tbody></tbody></table></div>
+    <p class="small muted">Pregnancy times are shown scaled by EggHatchSpeedMultiplier, which community testing reports also speeds up gestation; the wiki only documents eggs, so check one live birth.</p>
+  </section>
+</div>
+
+<!-- ============ ENGRAMS ============ -->
+<div data-tab="engrams" hidden>
+  <section class="card">
+    <h2>Engrams unlock as you level</h2>
+    <p class="small muted">Adds one <code>EngramEntryAutoUnlocks</code> line per engram at its normal required level, using the wiki's Survival Evolved engram list. Boss-only Tek engrams (level 0, unlocked by bosses) are never added. <code>bAutoUnlockAllEngrams</code> is removed because it unlocks everything at once, including Tek.</p>
+    <div class="row"><label class="small"><input type="checkbox" id="tekLevel"> Also include the level-based Tek items (Tek Bow, Hoversail, Bridge, Jump Pad, Phase Pistol and similar), which Survival Evolved unlocks by level, not by bosses</label></div>
+    <div class="row"><button class="go" id="bEngAdd">Add engram unlocks to the draft</button><button id="bEngRemove">Remove them from the draft</button><span class="small muted" id="engInfo"></span></div>
+    <p class="small muted">Engrams that belong to another map (for example Scorched Earth items on The Island) may still stay locked on your map; that's how ARK handles map-specific engrams.</p>
+  </section>
+  <section class="card">
+    <h2>Explorer Note XP and Alpha kill XP</h2>
+    <p><span class="tag t-unsupported">Unsupported</span> Survival Evolved has no setting for these. <code>ExplorerNoteXPMultiplier</code> and <code>AlphaKillXPMultiplier</code> are Survival Ascended options and aren't in the Survival Evolved server settings, so this app won't add them.</p>
+    <p class="small muted">The closest Survival Evolved option is <code>KillXPMultiplier</code>, which changes XP from every kill, not just alphas. Leave it blank to keep it untouched.</p>
+    <div class="row"><input id="killXP" inputmode="decimal" placeholder="KillXPMultiplier (blank = don't change)" style="width:300px"><button id="bKillXP">Update the draft</button></div>
+  </section>
+</div>
+
+<!-- ============ LOOT ============ -->
+<style>
+.crate{border:1px solid var(--line);border-radius:12px;margin-top:12px;background:#0b1913}
+.crate>summary{padding:12px 14px;cursor:pointer;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.crate>summary i{width:14px;height:14px;border-radius:4px;flex:none}
+.crate .body{padding:0 14px 14px}
+.set{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.ent td{padding:4px}.ent input{padding:6px 8px;font-size:14px}.ent input.n{width:70px}
+.mini{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.mini label{font-size:13px;color:var(--dim)}
+</style>
+<div data-tab="loot" hidden>
+  <section class="card">
+    <h2>Custom supply drops</h2>
+    <p class="small muted">Builds real <code>ConfigOverrideSupplyCrateItems</code> loot tables. Crate IDs come from the ARK wiki's Beacon IDs list for your map. When any custom table is on, <code>SupplyCrateLootQualityMultiplier</code> is set to 1.0 so quality isn't multiplied twice; set quality per item below instead.</p>
+    <div class="row">
+      <label class="small muted" for="mapSel">Map</label>
+      <select id="mapSel" style="width:auto"></select>
+      <span class="small" id="mapDetect"></span>
+      <button id="bMapConfirm" class="go">Confirm map</button>
+    </div>
+    <div id="lootBody" hidden>
+      <div class="row"><button id="bLootTemplates">Fill empty crates with starter tables</button><button class="go" id="bLootApply">Put supply drops in the draft</button><span class="small muted" id="lootInfo"></span></div>
+      <div id="crates"></div>
+    </div>
+    <datalist id="itemList"></datalist>
+    <div id="lootMsg"></div>
+  </section>
+</div>
+
+<!-- ============ FILE ACCESS ============ -->
+<div data-tab="file" hidden>
+  <section class="card">
+    <h2>Game.ini access</h2>
+    <p class="small muted">Finds your Game.ini through Nitrado's file API. Every path tried and every error is listed so you can see exactly what failed.</p>
+    <div class="row"><input id="iniPath" placeholder="Path to Game.ini on the server (leave blank to search)" style="flex:1 1 320px"><button id="bFind" class="go">Find and load</button></div>
+    <pre class="code small" id="diag" style="margin-top:12px;max-height:360px;background:#0b1913;border:1px solid var(--line);border-radius:10px;padding:12px">No attempts yet.</pre>
+    <p class="small muted">If Nitrado doesn't expose the file (some Xbox servers keep configs out of the file browser), use <b>Paste my Game.ini instead</b> on the Plan tab: copy the file from Nitrado's Expert mode, build everything here, then copy the finished file back.</p>
+  </section>
+</div>
+
+<!-- ============ PANEL ============ -->
+<style>.set2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.set2 label{overflow-wrap:anywhere;font-size:14px}.set2 label span{display:block;color:var(--dim);font-size:13px}.set2.dirty input{border-color:var(--warn)}#setList{max-height:520px;overflow:auto;margin-top:12px}@media(max-width:560px){.set2{grid-template-columns:1fr}}</style>
+<div data-tab="panel" hidden>
+  <section class="card">
+    <h2>Panel settings</h2>
+    <p class="small muted">Nitrado's own settings (GameUserSettings values like XPMultiplier live here). Saving re-reads each value to confirm it, and never restarts the server.</p>
+    <div class="row"><input id="find" placeholder="Search settings, e.g. taming" style="flex:1 1 240px"><button class="go" id="bSaveAll" disabled>Save and verify</button></div>
+    <div id="setList"></div>
+    <div id="allMsg"></div>
+  </section>
+</div>
+
+<p class="muted small" id="foot" hidden style="margin-top:28px">Connected with a token stored on this computer. <button class="sm" id="bForget">Disconnect</button></p>
+</main>
+
+<script type="module">
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const API = 'https://api.nitrado.net', DIR = '~/.ark-server-control', SEC = '[/script/shootergame.shootergamemode]';
+const DCIT = 28800; // default cuddle interval, seconds (wiki)
+
+// ---------- data (ARK wiki, Survival Evolved) ----------
+const ENGRAMS = "SubstrateAbsorbent:84,AdobeCeiling:15,AdobeGateway:30,AdobeGate:30,AdobeDoor:15,AdobeWallWithDoor:15,DoubleDoor_Adobe:22,DoubleDoorframe_Adobe:22,AdobeFenceFoundation:15,FenceSupport_Adobe:15,AdobeFloor:15,AdobeCeilingWithTrapdoor:16,AdobeLadder:16,AdobePillar:17,AdobeRailing:17,AdobeRamp:16,AdobeStairs:17,Ramp_Adobe:16,AdobeTrapdoor:16,TriCeiling_Adobe:15,TriFoundation_Adobe:15,TriRoof_Adobe:18,AdobeWall:15,AdobeWindow:20,AdobeWallWithWindow:20,AdvancedBullet:55,AdvancedRifleBullet:58,AdvancedSniperBullet:83,AirConditioner:61,Saddle_Allo:67,Saddle_Amarga:55,AmmoBox:29,Saddle_Ankylo:36,Saddle_Andrewsarchus:74,Saddle_Spider:40,Saddle_Argentavis:62,Saddle_Arthro:54,TrophyBase:25,MachinedRifle:58,SpaceDolphin_Saddle:120,Turret:68,BallistaTurret:29,Saddle_Baryonyx:49,BasiliskSaddle:85,Saddle_Basilosaurus:60,BearTrap:28,Saddle_Toad:40,BeerBarrel:36,AdobeGate_Large:38,AdobeGateway_Large:38,MetalGate_Large:57,MetalGateway_Large:57,StoneGateLarge:31,StoneGateway_Large:31,BloodExtractor:6,Bola:9,Bookshelf:19,Boomerang:9,Bow:10,Saddle_Sauro_Platform:82,Saddle_Sauro:63,BugRepel:16,ModernBed:54,C4Ammo:65,WeaponC4:65,Camera:50,Campfire:2,Cannon:34,CannonBall:34,MekCannonShell:97,Canoe:8,Canteen:54,Saddle_Carcha:96,Saddle_Turtle:10,Saddle_Carno:46,Saddle_Beaver:61,CatapultTurret:31,ChitinPaste:13,ChainBola:51,ChainSaw:55,Saddle_Chalico:42,ChargeBattery:71,ChargeLantern:80,ChemBench:82,ChitinBoots:37,ChitinShirt:37,ChitinGloves:37,ChitinHelmet:37,ChitinPants:37,Clay:5,ClimbingPick:34,ClothBoots:3,ClothGloves:3,ClothHelmet:3,ClothPants:3,ClothShirt:3,ClusterGrenade:80,Compass:8,CompostBin:15,CompoundBow:79,CookingPot:8,Crossbow:25,CryoFridge:88,Saddle_Daeodon:59,Saddle_Deinonychus:32,StorageBox_Balloon:16,DesertClothBoots:28,DesertClothGloves:28,DesertClothPants:28,DesertClothShirt:28,DesertClothGooglesHelmet:28,DinoLeash:22,Saddle_Desmodus:74,WoodGate:18,WoodGateway:18,Saddle_Diplodocus:32,Saddle_Direbear:45,Saddle_Doed:34,Saddle_Dunkle:44,EggIncubator:89,ElectricProd:95,PowerCableIntersection:49,PowerGenerator:49,PowerOutlet:49,Electronics:48,ElevatorTrack:70,EmptyCryopod:51,Saddle_Equus:20,MachinedPistol:55,MachinedSniper:83,Fabricator:48,FeedingTrough:18,Fishbasket:13,FishingNet:6,FishingRod:18,MetalBoots:56,MetalShirt:56,MetalGloves:56,MetalHelmet:56,MetalPants:56,FlameArrow:26,Flamethrower:65,FlamethrowerAmmo:65,FlareLauncher:15,Flashlight:52,Wire_Flex:49,FurBoots:23,FurHelmet:23,FurShirt:23,FurGloves:23,FurPants:23,GPS:52,GachaSaddle:38,Saddle_Galli:29,GasCollector:40,GasMask:85,GasBagsSaddle:43,GhillieBoots:33,GhillieShirt:33,GhillieGloves:33,GhilliePants:33,GhillieHelmet:33,AdobeCeilingWithDoorWay_Giant:34,AdobeCeilingDoorGiant:34,MetalCeilingWithTrapdoorGiant:54,MetalTrapdoorGiant:54,StoneTrapdoorGiant:30,StoneCeilingWithTrapdoorGiant:30,Saddle_Gigant:96,Glider:62,Glowstick:10,GrapplingHook:47,Gravestone:16,GreenhouseCeiling:42,GreenhouseDoor:43,GreenhouseWallWithDoor:43,DoubleDoor_Greenhouse:50,DoubleDoorframe_Greenhouse:50,TriCeiling_Greenhouse:42,TriRoof_Greenhouse:44,GreenhouseWall:42,GreenhouseWindow:44,Grenade:38,Gunpowder:15,Handcuffs:28,HarpoonGun:43,HazardSuit_Boots:68,HazardSuit_Gloves:68,HazardSuit_Helmet:68,HazardSuit_Pants:68,HazardSuit_Chest:68,HeavyTurret:100,MinersHelmet:63,HideBoots:15,HideGloves:15,HideHelmet:15,HidePants:15,HideShirt:15,HideSleepingBag:4,HoloScope:77,SeaMine:88,Saddle_Hyaenodon:19,Saddle_Dolphin:13,Saddle_Iguanodon:30,TripwireC4:44,PowerCableIncline:49,IndustrialCookingPot:89,IndustrialForge:80,Grill:50,Grinder:64,Boulder_Fire:35,Saddle_Kaprosuchus:39,KarkinoSaddle:65,Lamppost:50,Lance:32,LargeWall_Adobe:19,BearTrap_Large:31,CropPlot_Large:36,ElevatorPlatformLarge:73,LargeWall_Metal:49,LargeWall_Stone:28,StorageBox_Large:16,TaxidermyBase_Large:32,WoodElevatorPlatform_Large:30,LargeWall_Wood:15,Laser:59,CureLow:18,LoadoutMannequin:23,SimpleRifle:35,Saddle_Moth:36,MekBackpack_Shield:93,MekBackpack_Missiles:95,MekBackpack_Cannon:97,Milkglider_Saddle:19,CherufeSaddle:95,MagnifyingGlass:25,Saddle_Mammoth:31,IceJumperSaddle:66,Saddle_Manta:28,Saddle_Mantis:45,CropPlot_Medium:26,ElevatorPlatformMedium:72,TaxidermyBase_Medium:21,WoodElevatorPlatform_Medium:23,GiantTurtleSaddle:45,Saddle_Megalania:73,Saddle_Stag:30,Saddle_Megalodon:47,Saddle_Megalosaurus:57,Saddle_Megatherium:52,CompoundArrow:79,MetalSign_Large:46,MetalCatwalk:47,MetalCeiling:45,MetalCliffPlatform:51,MetalGate:52,MetalGateway:52,MetalDoor:45,MetalWallWithDoor:45,DoubleDoor_Metal:52,DoubleDoorframe_Metal:52,MetalFenceFoundation:48,FenceSupport_Metal:48,MetalFloor:45,MetalHatchet:20,MetalCeilingWithTrapdoor:48,PipeFlex_Metal:40,MetalPipeIncline:40,MetalPipeIntake:40,MetalPipeIntersection:40,MetalPipeStraight:40,MetalPipeTap:40,MetalPipeVertical:40,MetalLadder:48,OceanPlatformMetal:53,MetalPick:20,MetalPillar:46,MetalRailing:46,MetalRamp:47,MetalShield:39,MetalSickle:30,MetalSign:50,MetalSpikeWall:29,MetalStairs:46,Ramp_Metal:47,MetalTrapdoor:48,TreePlatformMetal:59,TriCeiling_Metal:45,TriFoundation_Metal:45,TriRoof_Metal:47,MetalWall:45,MetalSign_Wall:50,WaterTankMetal:41,MetalWindow:46,MetalWallWithWindow:46,Minigun:94,MinigunTurret:94,MiningDrill:80,Mirror:32,Saddle_Camelsaurus:11,MortarAndPestle:6,Saddle_Mosa_Platform:93,Saddle_Mosa:78,Motorboat:57,Flag:8,Narcotic:6,NetGun_Ammo:43,NightVisionGoggles:86,NotePaper:1,OilJar:24,OilPump:60,LamppostOmni:50,Saddle_Pachy:14,Saddle_PachyRhino:27,Paintbrush:9,PaintingCanvas:21,Saddle_Paracer_Platform:50,Saddle_Paracer:41,Parachute:22,Saddle_Para:9,Saddle_Pela:43,AggroTranqDart:90,Saddle_Phiomia:5,Pike:25,Saddle_Plesio_Platform:84,Saddle_Plesia:64,Pliers:45,PoisonGrenade:40,Polymer:48,PortableRopeLadder:15,PreservingBin:18,PreservingSalt:5,PressurePlate:12,Saddle_Procop:23,Propellant:22,Saddle_Ptero:38,Saddle_Scorpion:22,MachinedShotgun:55,Saddle_Quetz_Platform:97,Saddle_Quetz:76,Radio:51,Saddle_Raptor:18,RavagerSaddle:47,MiracleGro:38,Forge:20,IceBox:60,StoneGate:27,DoubleDoor_Stone:31,StoneTrapdoor:26,StoneWindow:26,StoneDoor:24,Keypad:53,Saddle_Rex:74,Saddle_Rhynio:90,RiotBoots:98,RiotShirt:98,RiotGloves:98,RiotHelmet:98,RiotPants:98,RiotShield:92,ShadowDrakeSaddle:75,Saddle_RockGolem:70,RocketHommingAmmo:90,RocketLauncher:87,MekRocketPod:95,RocketAmmo:87,RocketTurret:99,RollratSaddle:58,RopeLadder:16,ScubaBoots_Flippers:81,ScubaPants:81,ScubaHelmet_Goggles:81,ScubaShirt_SuitWithTank:81,Saddle_Saber:37,Saddle_Sarco:35,Scissors:21,Scope:35,ShagRug:17,RefinedTranqDart:96,SimpleShotgun:39,Silencer:41,SimpleBed:7,SimpleBullet:34,Pistol:34,SimpleRifleBullet:35,SimpleShotgunBullet:39,FlagSingle:7,Slingshot:5,AdobeRoof:18,AdobeSlopedWall_Left:18,AdobeSlopedWall_Right:18,GreenhouseRoof:44,GreenhouseSlopedWall_Left:44,GreenhouseSlopedWall_Right:44,MetalRoof:47,MetalSlopedWall_Left:47,MetalSlopedWall_Right:47,StoneRoof:27,StoneSlopedWall_Left:27,StoneSlopedWall_Right:27,ThatchRoof:5,ThatchSlopedWall_left:5,ThatchSlopedWall_Right:5,WoodSlopedWall_Left:12,WoodSlopedWall_Right:12,WoodRoof:14,CropPlot_Small:10,ElevatorPlatformSmall:70,TaxidermyBase_Small:10,WoodElevatorPlatform_Small:20,AnvilBench:20,GasGrenade:24,OwlSaddle:61,Sparkpowder:6,Spear:2,BallistaArrow:29,Saddle_Spino:71,SprayPainter:53,Spyglass:7,StandingTorch:7,Saddle_Stego:26,Stimulant:11,ArrowStone:10,StoneCeiling:24,StoneCliffPlatform:37,StoneGateway:27,StoneWallWithDoor:24,DoubleDoorframe_Stone:31,StoneFenceFoundation:25,FenceSupport_Stone:25,Fireplace:28,StoneFloor:24,StoneHatchet:2,StoneCeilingWithTrapdoor:26,PipeFlex_Stone:17,StonePipeInclined:17,StonePipeIntake:17,StonePipeIntersection:17,StonePipeStraight:17,StonePipeTap:17,StonePipeVertical:17,StonePick:1,StonePillar:25,StoneRailing:28,StoneStairs:28,Ramp_Stone:24,TriCeiling_Stone:24,TriFoundation_Stone:24,TriRoof_Stone:27,StoneWall:24,StoneWallWithWindow:26,StorageBox_Small:4,PowerCableStraight:49,Sword:30,Saddle_Tapejara:55,TaxidermyTool:10,TekBow:116,TekBridge:72,TekCanteen:101,TekCropPlot:104,TekGravityGrenade:79,TekHoverSail:112,JumpPad:70,TekPistol:118,TekSecuirtyConsole:108,Tent:7,Saddle_TerrorBird:33,ThatchCeiling:4,ThatchDoor:4,ThatchWallWithDoor:4,ThatchFloor:4,ThatchWall:4,Saddle_Therizino:69,Saddle_SpineyLizard:40,Saddle_Thylaco:51,Saddle_Titano_Platform:100,Toilet:32,Torch:1,TrainingDummy:9,ArrowTranq:21,TranqSpearBolt:72,TranqDart:62,TransGPSAmmo:66,TransGPS:66,TreeSapTap:36,Saddle_Trike:16,AlarmTrap:22,PoisonTrap:29,Saddle_Tropeognathus:65,TrophyWall:22,Saddle_Tuso:91,MekSpawner:91,RefinedElement:58,RefinedShards:55,StorageBox_Huge:75,SpindlesSaddle:27,PowerCableVertical:49,Vessel:13,WallTorch:21,WarMap:51,Wardrums:13,WaterJar:26,WaterTank:17,WaterWell:15,Waterskin:3,WeaponWhip:20,WindTurbine:50,WoodElevator_Switch:20,WoodElevator_Track:20,OceanPlatformWood:25,WoodBench:19,WoodSign_Large:19,WoodCage:12,WoodCatwalk:14,WoodCeiling:11,WoodChair:19,StoneClub:8,WoodDoor:11,WoodWallWithDoor:11,DoubleDoor_Wood:18,DoubleDoorframe_Wood:18,WoodFenceFoundation:11,FenceSupport_Wood:11,WoodFloor:11,WoodCeilingWithTrapdoor:13,WoodLadder:13,WoodPillar:12,Raft:16,WoodRailing:14,WoodRamp:12,WoodShield:12,WoodSign:5,WoodSpikeWall:13,WoodStairs:14,Ramp_Wood:12,Furniture_WoodTable:19,WoodTrapdoor:13,TreePlatformWood:33,TriCeiling_Wood:11,TriFoundation_Wood:11,TriRoof_Wood:14,WoodWall:11,WoodSign_Wall:19,WoodWindow:14,WoodWallWithWindow:14,Saddle_Rhino:53,Saddle_Yuty:80,ZiplineAmmo:31,ZiplineMotor:54".split(',').map(s => { const [k, l] = s.split(':'); return {cls:`EngramEntry_${k}_C`, lvl:+l, tek:/^Tek|JumpPad/.test(k)}; });
+const ITEMS = [];
+"Resources::Absorbent Substrate=~Resource_SubstrateAbsorbent;Ambergris=~Resource_Ambergris;Black Pearl=~Resource_BlackPearl;Blue Gem=~Resource_Gem_BioLum;Cementing Paste=~Resource_ChitinPaste;Charcoal=~Resource_Charcoal;Chitin=~Resource_Chitin;Clay=~Resource_Clay;Condensed Gas=~Resource_CondensedGas;Crystal=~Resource_Crystal;Electronics=~Resource_Electronics;Element=~Resource_Element;Element Dust=~Resource_ElementDust;Element Shard=~Resource_ElementShard;Fiber=~Resource_Fibers;Flint=~Resource_Flint;Gasoline=~Resource_Gasoline;Green Gem=~Resource_Gem_Fertile;Gunpowder=~Resource_Gunpowder;Hide=~Resource_Hide;Keratin=~Resource_Keratin;Metal Ingot=~Resource_MetalIngot;Metal=~Resource_Metal;Obsidian=~Resource_Obsidian;Oil=~Resource_Oil;Organic Polymer=~Resource_Polymer_Organic;Pelt=~Resource_Pelt;Polymer=~Resource_Polymer;Preserving Salt=~Resource_PreservingSalt;Propellant=~Resource_Propellant;Rare Flower=~Resource_RareFlower;Rare Mushroom=~Resource_RareMushroom;Red Gem=~Resource_Gem_Element;Sand=~Resource_Sand;Sap=~Resource_Sap;Silica Pearls=~Resource_Silicon;Silk=~Resource_Silk;Sparkpowder=~Resource_Sparkpowder;Stone=~Resource_Stone;Sulfur=~Resource_Sulfur;Thatch=~Resource_Thatch;Wood=~Resource_Wood;Wool=~Resource_Wool;Narcotic=~Consumable_Narcotic;Stimulant=~Consumable_Stimulant;Fertilizer=~Consumable_Fertilizer_Compost;Re-Fertilizer=~ConsumableMiracleGro\nTools::Chainsaw=~_ChainSaw;Compass=~_WeaponCompass;Empty Cryopod=~_WeaponEmptyCryopod;Fishing Rod=~_WeaponFishingRod;GPS=~_WeaponGPS;Magnifying Glass=~_WeaponMagnifyingGlass;Metal Hatchet=~_WeaponMetalHatchet;Metal Pick=~_WeaponMetalPick;Metal Sickle=~_WeaponSickle;Mining Drill=~_WeaponMiningDrill;Pliers=~_Pliers;Scissors=~_WeaponScissors;Spyglass=~_WeaponSpyglass;Stone Hatchet=~_WeaponStoneHatchet;Stone Pick=~_WeaponStonePick;Torch=~_WeaponTorch;Whip=~_WeaponWhip\nArmor::Chitin Leggings=~Armor_ChitinPants;Chitin Chestpiece=~Armor_ChitinShirt;Chitin Helmet=~Armor_ChitinHelmet;Chitin Boots=~Armor_ChitinBoots;Chitin Gauntlets=~Armor_ChitinGloves;Cloth Pants=~Armor_ClothPants;Cloth Shirt=~Armor_ClothShirt;Cloth Hat=~Armor_ClothHelmet;Cloth Boots=~Armor_ClothBoots;Cloth Gloves=~Armor_ClothGloves;Desert Cloth Boots=~Armor_DesertClothBoots;Desert Cloth Gloves=~Armor_DesertClothGloves;Desert Goggles and Hat=~Armor_DesertClothGogglesHelmet;Desert Cloth Pants=~Armor_DesertClothPants;Desert Cloth Shirt=~Armor_DesertClothShirt;Flak Leggings=~Armor_MetalPants;Flak Chestpiece=~Armor_MetalShirt;Flak Helmet=~Armor_MetalHelmet;Flak Boots=~Armor_MetalBoots;Flak Gauntlets=~Armor_MetalGloves;Fur Leggings=~Armor_FurPants;Fur Chestpiece=~Armor_FurShirt;Fur Cap=~Armor_FurHelmet;Fur Boots=~Armor_FurBoots;Fur Gauntlets=~Armor_FurGloves;Ghillie Boots=~Armor_GhillieBoots;Ghillie Chestpiece=~Armor_GhillieShirt;Ghillie Gauntlets=~Armor_GhillieGloves;Ghillie Leggings=~Armor_GhilliePants;Ghillie Mask=~Armor_GhillieHelmet;Hazard Suit Boots=~Armor_HazardSuitBoots;Hazard Suit Gloves=~Armor_HazardSuitGloves;Hazard Suit Hat=~Armor_HazardSuitHelmet;Hazard Suit Pants=~Armor_HazardSuitPants;Hazard Suit Shirt=~Armor_HazardSuitShirt;Hide Pants=~Armor_HidePants;Hide Shirt=~Armor_HideShirt;Hide Hat=~Armor_HideHelmet;Hide Boots=~Armor_HideBoots;Hide Gloves=~Armor_HideGloves;Riot Leggings=~Armor_RiotPants;Riot Chestpiece=~Armor_RiotShirt;Riot Gauntlets=~Armor_RiotGloves;Riot Boots=~Armor_RiotBoots;Riot Helmet=~Armor_RiotHelmet;SCUBA Leggings=~Armor_ScubaPants;SCUBA Tank=~Armor_ScubaShirt_SuitWithTank;SCUBA Mask=~Armor_ScubaHelmet_Goggles;SCUBA Flippers=~Armor_ScubaBoots_Flippers;Wooden Shield=~Armor_WoodShield;Metal Shield=~Armor_MetalShield;Riot Shield=~Armor_TransparentRiotShield;Gas Mask=~Armor_GasMask;Heavy Miner's Helmet=~Armor_MinersHelmet;Night Vision Goggles=~Armor_NightVisionGoggles;Parachute=~ConsumableBuff_Parachute\nSaddles::Allosaurus Saddle=~Armor_AlloSaddle;Ankylo Saddle=~Armor_AnkyloSaddle;Araneo Saddle=~Armor_SpiderSaddle;Argentavis Saddle=~Armor_ArgentavisSaddle;Arthropluera Saddle=~Armor_ArthroSaddle;Baryonyx Saddle=~Armor_BaryonyxSaddle;Basilisk Saddle=~Armor_BasiliskSaddle;Basilosaurus Saddle=~Armor_BasiloSaddle;Beelzebufo Saddle=~Armor_ToadSaddle;Bronto Platform Saddle=~Armor_SauroSaddle_Platform;Bronto Saddle=~Armor_SauroSaddle;Carbonemys Saddle=~Armor_TurtleSaddle;Carcharo Saddle=~Armor_CarchaSaddle;Carno Saddle=~Armor_CarnoSaddle;Castoroides Saddle=~Armor_BeaverSaddle;Chalicotherium Saddle=~Armor_ChalicoSaddle;Daeodon Saddle=~Armor_DaeodonSaddle;Deinonychus Saddle=~Armor_DeinonychusSaddle;Desmodus Saddle=~Armor_DesmodusSaddle;Diplodocus Saddle=~Armor_DiplodocusSaddle;Direbear Saddle=~Armor_DireBearSaddle;Doedicurus Saddle=~Armor_DoedSaddle;Dunkleosteus Saddle=~Armor_DunkleosteusSaddle;Equus Saddle=~Armor_EquusSaddle;Gacha Saddle=~Armor_GachaSaddle;Gallimimus Saddle=~Armor_Gallimimus;Gasbags Saddle=~Armor_GasBagsSaddle;Giganotosaurus Saddle=~Armor_GigantSaddle;Hyaenodon Meatpack=~Armor_HyaenodonSaddle;Ichthyosaurus Saddle=~Armor_DolphinSaddle;Iguanodon Saddle=~Armor_IguanodonSaddle;Kaprosuchus Saddle=~Armor_KaprosuchusSaddle;Karkinos Saddle=~Armor_CrabSaddle;Lymantria Saddle=~Armor_MothSaddle;Magmasaur Saddle=~Armor_CherufeSaddle;Maewing Saddle=~Armor_MilkGliderSaddle;Mammoth Saddle=~Armor_MammothSaddle;Managarmr Saddle=~Armor_IceJumperSaddle;Manta Saddle=~Armor_MantaSaddle;Mantis Saddle=~Armor_MantisSaddle;Megachelon Platform Saddle=~Armor_GiantTurtleSaddle;Megaloceros Saddle=~Armor_StagSaddle;Megalodon Saddle=~Armor_MegalodonSaddle;Megalosaurus Saddle=~Armor_MegalosaurusSaddle;Megalania Saddle=~Armor_MegalaniaSaddle;Megatherium Saddle=~Armor_MegatheriumSaddle;Morellatops Saddle=~Armor_CamelsaurusSaddle;Mosasaur Platform Saddle=~Armor_MosaSaddle_Platform;Mosasaur Saddle=~Armor_MosaSaddle;Pachy Saddle=~Armor_PachySaddle;Pachyrhinosaurus Saddle=~Armor_PachyrhinoSaddle;Paracer Platform Saddle=~Armor_ParacerSaddle_Platform;Paracer Saddle=~Armor_Paracer_Saddle;Parasaur Saddle=~Armor_ParaSaddle;Pelagornis Saddle=~Armor_PelaSaddle;Phiomia Saddle=~Armor_PhiomiaSaddle;Plesiosaur Platform Saddle=~Armor_PlesiSaddle_Platform;Plesiosaur Saddle=~Armor_PlesiaSaddle;Procoptodon Saddle=~Armor_ProcoptodonSaddle;Pteranodon Saddle=~Armor_PteroSaddle;Pulmonoscorpius Saddle=~Armor_ScorpionSaddle;Quetz Platform Saddle=~Armor_QuetzSaddle_Platform;Quetz Saddle=~Armor_QuetzSaddle;Raptor Saddle=~Armor_RaptorSaddle;Ravager Saddle=~Armor_CavewolfSaddle;Rex Saddle=~Armor_RexSaddle;Rhyniognatha Saddle=~Armor_RhynioSaddle;Rock Drake Saddle=~Armor_RockDrakeSaddle;Rock Golem Saddle=~Armor_RockGolemSaddle;Roll Rat Saddle=~Armor_MoleRatSaddle;Sabertooth Saddle=~Armor_SaberSaddle;Sarco Saddle=~Armor_SarcoSaddle;Snow Owl Saddle=~Armor_OwlSaddle;Spino Saddle=~Armor_SpinoSaddle;Stego Saddle=~Armor_StegoSaddle;Tapejara Saddle=~Armor_TapejaraSaddle;Terror Bird Saddle=~Armor_TerrorBirdSaddle;Therizinosaurus Saddle=~Armor_TherizinosaurusSaddle;Thorny Dragon Saddle=~Armor_SpineyLizardSaddle;Thylacoleo Saddle=~Armor_ThylacoSaddle;Titanosaur Platform Saddle=~Armor_TitanSaddle_Platform;Trike Saddle=~Armor_TrikeSaddle;Tropeognathus Saddle=~Armor_TropeSaddle;Tusoteuthis Saddle=~Armor_TusoSaddle;Velonasaur Saddle=~Armor_SpindlesSaddle;Woolly Rhino Saddle=~Armor_RhinoSaddle;Yutyrannus Saddle=~Armor_YutySaddle\nWeapons::Assault Rifle=~_WeaponRifle;Bear Trap=~Structure_BearTrap;Bola=~_WeaponBola;Boomerang=~_WeaponBoomerang;Bow=~_WeaponBow;C4 Remote Detonator=~_WeaponC4;Chain Bola=~Ammo_ChainBola;Climbing Pick=~_WeaponClimbPick;Cluster Grenade=~_WeaponClusterGrenade;Compound Bow=~_WeaponCompoundBow;Crossbow=~_WeaponCrossbow;Electric Prod=~_WeaponProd;Fabricated Pistol=~_WeaponMachinedPistol;Fabricated Sniper Rifle=~_WeaponMachinedSniper;Flamethrower=~_WeapFlamethrower;Flare Gun=~_WeaponFlareGun;Grenade=~_WeaponGrenade;Handcuffs=~_WeaponHandcuffs;Harpoon Launcher=~_WeaponHarpoon;Improvised Explosive Device=~_WeaponTripwireC4;Lance=~_WeaponLance;Large Bear Trap=~Structure_BearTrap_Large;Longneck Rifle=~_WeaponOneShotRifle;Minigun=~_WeaponMinigun;Oil Jar=~_WeaponOilJar;Pike=~_WeaponPike;Poison Grenade=~_PoisonGrenade;Pump-Action Shotgun=~_WeaponMachinedShotgun;Rocket Launcher=~_WeaponRocketLauncher;Shotgun=~_WeaponShotgun;Simple Pistol=~_WeaponGun;Slingshot=~_WeaponSlingshot;Smoke Grenade=~_GasGrenade;Spear=~_WeaponSpear;Sword=~_WeaponSword;Tripwire Alarm Trap=~_WeaponAlarmTrap;Tripwire Narcotic Trap=~_WeaponPoisonTrap;Wooden Club=~_WeaponStoneClub;Flashlight Attachment=~WeaponAttachment_Flashlight;Holo-Scope Attachment=~WeaponAttachment_HoloScope;Laser Attachment=~WeaponAttachment_Laser;Scope Attachment=~WeaponAttachment_Scope;Silencer Attachment=~WeaponAttachment_Silencer\nAmmunition::Advanced Bullet=~Ammo_AdvancedBullet;Advanced Rifle Bullet=~Ammo_AdvancedRifleBullet;Advanced Sniper Bullet=~Ammo_AdvancedSniperBullet;C4 Charge=~C4Ammo;Cannon Ball=~Ammo_CannonBall;Flame Arrow=~Ammo_ArrowFlame;Flamethrower Ammo=~Ammo_Flamethrower;Grappling Hook=~Ammo_GrapplingHook;Jar of Pitch=~Ammo_Boulder_Fire;Net Projectile=~Ammo_ArrowNet;Metal Arrow=~Ammo_CompoundBowArrow;Rocket Homing Missile=~Ammo_RocketHomingMissile;Rocket Propelled Grenade=~Ammo_Rocket;Shocking Tranquilizer Dart=~Ammo_RefinedTranqDart;Simple Bullet=~Ammo_SimpleBullet;Simple Rifle Ammo=~Ammo_SimpleRifleBullet;Simple Shotgun Ammo=~Ammo_SimpleShotgunBullet;Spear Bolt=~Ammo_BallistaArrow;Stone Arrow=~Ammo_ArrowStone;Tranq Arrow=~Ammo_ArrowTranq;Tranquilizer Dart=~Ammo_TranqDart;Tranq Spear Bolt=~Ammo_TranqSpearBolt;Zip-Line Anchor=~Ammo_Zipline\nConsumables::Cooked Prime Meat=~Consumable_CookedPrimeMeat;Cooked Meat Jerky=~Consumable_CookedMeat_Jerky;Prime Meat Jerky=~Consumable_CookedPrimeMeat_Jerky;Raw Prime Meat=~Consumable_RawPrimeMeat;Raw Prime Fish Meat=~Consumable_RawPrimeMeat_Fish;Medical Brew=~Consumable_HealSoup;Energy Brew=~Consumable_StaminaSoup;Lesser Antidote=~Consumable_CureLow;Battle Tartare=~Consumable_Soup_BattleTartare;Shadow Steak Saute=~Consumable_Soup_ShadowSteak;Enduro Stew=~Consumable_Soup_EnduroStew;Focal Chili=~Consumable_Soup_FocalChili;Lazarus Chowder=~Consumable_Soup_LazarusChowder;Mindwipe Tonic=~ConsumableRespecSoup;Bug Repellant=~Consumable_BugRepellant;Sweet Vegetable Cake=~Consumable_SweetVeggieCake;Canteen (Empty)=~Consumable_CanteenCraftable;Basic Kibble=~Consumable_Kibble_Base_XSmall;Simple Kibble=~Consumable_Kibble_Base_Small;Regular Kibble=~Consumable_Kibble_Base_Medium;Superior Kibble=~Consumable_Kibble_Base_Large;Exceptional Kibble=~Consumable_Kibble_Base_XLarge;Extraordinary Kibble=~Consumable_Kibble_Base_Special".split('\n').forEach(line => { const [cat, rest] = line.split('::'); rest.split(';').forEach(p => { const [name, k] = p.split('='); ITEMS.push({cat, name, cls: k.replace(/^~/, 'PrimalItem') + '_C'}); }); });
+const ITEM_BY_NAME = new Map(ITEMS.map(i => [i.name.toLowerCase(), i])), ITEM_BY_CLS = new Map(ITEMS.map(i => [i.cls.toLowerCase(), i]));
+const DINOS = "Allosaurus|e|5940|166620|64800|172800|26~32;Amargasaurus|e|17940|333300|64800|172800|26~29;Anglerfish|e|17940|133320|64800|172800|-75~75;Ankylosaurus|e|9420|175380|64800|172800|16~20;Araneo|e|5100|90060|64800|172800|4~12;Archaeopteryx|e|9420|55500|64800|172800|16~20;Argentavis|e|10560|196020|64800|172800|12~13.5;Arthropluera|e|8940|185160|64800|172800|18~22;Baryonyx|e|7140|166620|64800|172800|29~35;Beelzebufo|e|17940|133320|64800|172800|0~50;Bloodstalker|e|10560|196020|64800|172800|27~30;Brontosaurus|e|17940|333300|64800|172800|28~31;Carbonemys|e|4440|83280|64800|172800|30~34;Carcharodontosaurus|e|179940|878340|64800|172800|37~39;Carnotaurus|e|5940|166620|64800|172800|26~32;Compy|e|2940|75720|64800|172800|24~32;Crystal Wyvern|e|17940|333300|64800|172800|75~85;Deinonychus|e|17940|133320|64800|172800|80~90;Dilophosaur|e|4080|75720|64800|172800|28~32;Dimetrodon|e|8940|166620|64800|172800|30~34;Dimorphodon|e|4860|90060|64800|172800|35~38;Diplocaulus|e|17940|133320|64800|172800|0~50;Diplodocus|e|17940|333300|64800|172800|26~29;Dodo|e|2940|55500|64800|172800|22~30;Electrophorus|e|17940|166620|64800|172800|0~50;Featherlight|e|5940|175380|64800|172800|29~32;Fjordhawk|e|5940|166620|64800|172800|29~32;Gallimimus|e|5100|95220|64800|172800|24~28;Giganotosaurus|e|179940|878340|64800|172800|43~44;Glowtail|e|8940|175380|64800|172800|30~34;Hesperornis|e|5400|100980|64800|172800|22~30;Ichthyornis|e|5940|133320|64800|172800|29~32;Iguanodon|e|5100|166620|64800|172800|24~28;Kairuku|e|5400|100980|64800|172800|22~30;Kaprosuchus|e|7140|133320|64800|172800|29~35;Kentrosaurus|e|9960|185160|64800|172800|24~30;Lymantria|e|5400|111060|64800|172800|35~38;Lystrosaurus|e|2940|55500|64800|172800|24~28;Maewing|e|5100|166620|129600|345600|22~26;Magmasaur|e|17940|666660|64800|172800|90~110;Mantis|e|9960|196020|64800|172800|35~38;Megachelon|e|17940|333300|64800|172800|-75~75;Megalania|e|7140|133320|64800|172800|29~35;Megalosaurus|e|5940|333300|64800|172800|26~32;Microraptor|e|5100|196020|64800|172800|24~28;Morellatops|e|8940|111060|64800|172800|22~28;Moschops|e|9420|175380|64800|172800|16~20;Oviraptor|e|4080|75720|64800|172800|26~30;Pachy|e|5100|95220|64800|172800|24~28;Pachyrhinosaurus|e|8940|166620|64800|172800|22~28;Parasaur|e|5100|95220|64800|172800|24~28;Pegomastax|e|4080|111060|64800|172800|28~32;Pelagornis|e|5940|133320|64800|172800|29~32;Pteranodon|e|5940|133320|64800|172800|29~32;Pulmonoscorpius|e|7140|133320|64800|172800|12~16;Quetzal|e|59940|476160|64800|172800|5~6;Raptor|e|7140|133320|64800|172800|20~28;Rex|e|17940|333300|64800|172800|32~34;Rock Drake|e|22440|333300|64800|172800|-90~-80;Sarco|e|8940|166620|64800|172800|30~34;Sinomacrops|e|9420|133320|64800|172800|38~40;Snow Owl|e|10560|196020|64800|172800|12~13.5;Spino|e|13800|256380|64800|172800|30~32;Stegosaurus|e|9960|185160|64800|172800|22~28;Tapejara|e|5940|196020|64800|172800|29~32;Terror Bird|e|7140|166620|64800|172800|20~28;Therizinosaur|e|5940|416640|64800|172800|26~32;Thorny Dragon|e|8940|175380|64800|172800|22~28;Triceratops|e|8940|166620|64800|172800|22~28;Troodon|e|4080|75720|64800|172800|28~32;Tropeognathus|e|5940|196020|64800|172800|29~32;Tusoteuthis|e|17940|666660|64800|172800|0~50;Velonasaur|e|4080|166620|64800|172800|28~32;Voidwyrm|e|17940|333300|64800|172800|80~90;Vulture|e|4860|90060|64800|172800|35~38;Wyvern|e|17940|333300|64800|172800|80~90;Yutyrannus|e|17940|666660|64800|172800|32~34;Achatina|p|28560|333300|64800|172800|;Andrewsarchus|p|17820|208320|64800|172800|;Basilosaurus|p|28560|416640|64800|172800|;Bulbdog|p|15000|175380|64800|172800|;Castoroides|p|28560|222180|64800|142800|;Chalicotherium|p|28560|296280|64800|172800|;Daeodon|p|28560|175380|64800|172800|;Desmodus|p|28560|256380|64800|172800|;Dinopithecus|p|35700|333300|64800|172800|;Dire Bear|p|14280|166620|64800|172800|;Direwolf|p|15000|175380|64800|172800|;Doedicurus|p|17820|208320|64800|172800|;Dunkleosteus|p|28560|296280|64800|172800|;Equus|p|28560|166620|64800|172800|;Ferox|p|35700|333300|64800|172800|;Gacha|p|28560|416640|64800|172800|;Gasbags|p|28560|166620|64800|172800|;Gigantopithecus|p|23760|277740|64800|172800|;Hyaenodon|p|14280|166620|64800|172800|;Ichthyosaurus|p|28560|208320|64800|172800|;Jerboa|p|9480|75720|64800|172800|;Mammoth|p|28560|296280|64800|172800|;Managarmr|p|14280|333300|64800|172800|;Manta|p|28560|133320|64800|172800|;Megaloceros|p|21960|256380|64800|172800|;Megalodon|p|21960|256380|64800|172800|;Megatherium|p|28560|333300|64800|172800|;Mesopithecus|p|9480|111060|64800|172800|;Mosasaurus|p|28560|666660|64800|172800|;Onyc|p|14280|100980|64800|172800|;Otter|p|28560|75720|64800|142800|;Ovis|p|15000|175380|64800|172800|;Paraceratherium|p|28560|333300|64800|172800|;Phiomia|p|35700|175380|64800|172800|;Plesiosaur|p|28560|416640|64800|172800|;Procoptodon|p|14280|166620|64800|172800|;Purlovia|p|15000|175380|64800|172800|;Ravager|p|15000|175380|64800|172800|;Roll Rat|p|17820|208320|64800|172800|;Sabertooth|p|15000|175380|64800|172800|;Shadowmane|p|8580|175380|64800|172800|;Shinehorn|p|15000|175380|64800|172800|;Thylacoleo|p|15000|175380|64800|172800|;Unicorn|p|28560|166620|64800|172800|;Woolly Rhino|p|14280|208320|64800|172800|".split(';').map(s => { const [name, kind, inc, mat, mMin, mMax] = s.split('|'); return {name, kind, inc:+inc, mat:+mat, mMin:+mMin || 0, mMax:+mMax || 0}; });
+const POPULAR = ['Giganotosaurus','Rex','Argentavis','Dodo','Therizinosaur','Raptor','Wyvern','Rock Drake','Quetzal','Spino','Carcharodontosaurus','Yutyrannus','Magmasaur','Megatherium','Daeodon','Direwolf','Snow Owl','Stegosaurus','Ankylosaurus','Doedicurus','Triceratops','Baryonyx','Allosaurus','Carnotaurus','Tapejara','Pteranodon','Mammoth','Sabertooth','Thylacoleo','Managarmr','Shadowmane','Gacha','Velonasaur','Parasaur'];
+
+// Crates per map (ARK wiki Beacon IDs). tier 0..5 = white..red
+const ISLAND = [
+  ['White','SupplyCrate_Level03_C',0],['White ringed','SupplyCrate_Level03_Double_C',0],
+  ['Green','SupplyCrate_Level15_C',1],['Green ringed','SupplyCrate_Level15_Double_C',1],
+  ['Blue','SupplyCrate_Level25_C',2],['Blue ringed','SupplyCrate_Level25_Double_C',2],
+  ['Purple','SupplyCrate_Level35_C',3],['Purple ringed','SupplyCrate_Level35_Double_C',3],
+  ['Yellow','SupplyCrate_Level45_C',4],['Yellow ringed','SupplyCrate_Level45_Double_C',4],
+  ['Red','SupplyCrate_Level60_C',5],['Red ringed','SupplyCrate_Level60_Double_C',5],
+  ['Cave tier 1','SupplyCrate_Cave_QualityTier1_C',2],['Cave tier 2','SupplyCrate_Cave_QualityTier2_C',3],['Cave tier 3','SupplyCrate_Cave_QualityTier3_C',4],['Cave tier 4','SupplyCrate_Cave_QualityTier4_C',5],
+  ['Swamp cave blue','SupplyCrate_SwampCaveTier1_C',3],['Swamp cave yellow','SupplyCrate_SwampCaveTier2_C',4],['Swamp cave red','SupplyCrate_SwampCaveTier3_C',5],
+  ['Ice cave blue','SupplyCrate_IceCaveTier1_C',3],['Ice cave yellow','SupplyCrate_IceCaveTier2_C',4],['Ice cave red','SupplyCrate_IceCaveTier3_C',5],
+  ['Underwater cave blue','SupplyCrate_UnderwaterCaveTier1_C',3],['Underwater cave yellow','SupplyCrate_UnderwaterCaveTier2_C',4],['Underwater cave red','SupplyCrate_UnderwaterCaveTier3_C',5],
+  ['Deep-sea crate','SupplyCrate_OceanInstant_C',5],['Deep-sea crate (high)','SupplyCrate_OceanInstant_High_C',5]];
+const swap = (list, repl) => list.map(([l, id, t]) => { const r = repl.find(x => x[0] === l); return r ? r : [l, id, t]; });
+const MAPS = {
+  'The Island': {ids:ISLAND, match:/theisland/i},
+  'The Center': {ids:ISLAND, match:/thecenter/i, note:'Uses The Island crate IDs (the wiki has no separate Center list); test one crate.'},
+  'Ragnarok': {ids:ISLAND, match:/ragnarok/i, note:'Uses The Island crate IDs; test one crate.'},
+  'Crystal Isles': {ids:ISLAND, match:/crystalisles/i, note:'Uses The Island crate IDs; test one crate.'},
+  'Valguero': {ids:swap(ISLAND, [['Purple','Val_SupplyCrate_Level35_C',3],['Purple ringed','Val_SupplyCrate_Level35_Double_C',3],['Yellow','Val_SupplyCrate_Level45_C',4],['Yellow ringed','Val_SupplyCrate_Level45_Double_C',4],['Red','Val_SupplyCrate_Level60_C',5],['Red ringed','Val_SupplyCrate_Level60_Double_C',5]]), match:/valguero/i},
+  'Lost Island': {ids:swap(ISLAND, [['Yellow','SupplyCrate_Level45_LostIsland_C',4],['Yellow ringed','SupplyCrate_Level45_LostIsland_Double_C',4],['Red','SupplyCrate_Level60_LostIsland_C',5],['Red ringed','SupplyCrate_Level60_LostIsland_Double_C',5]]), match:/lostisland/i},
+  'Fjordur': {ids:swap(ISLAND, [['Green','Fjo_SupplyCrate_Level15_C',1],['Green ringed','Fjo_SupplyCrate_Level15_Double_C',1],['Blue','Fjo_SupplyCrate_Level25_C',2],['Blue ringed','Fjo_SupplyCrate_Level25_Double_C',2],['Purple','Fjo_SupplyCrate_Level35_C',3],['Purple ringed','Fjo_SupplyCrate_Level35_Double_C',3],['Yellow','Fjo_SupplyCrate_Level45_C',4],['Yellow ringed','Fjo_SupplyCrate_Level45_Double_C',4],['Red','Fjo_SupplyCrate_Level60_C',5],['Red ringed','Fjo_SupplyCrate_Level60_Double_C',5]]), match:/fjordur/i},
+  'Scorched Earth': {ids:[['White','SupplyCrate_Level03_ScorchedEarth_C',0],['White ringed','SupplyCrate_Level03_Double_ScorchedEarth_C',0],['Green','SupplyCrate_Level15_ScorchedEarth_C',1],['Green ringed','SupplyCrate_Level15_Double_ScorchedEarth_C',1],['Blue','SupplyCrate_Level30_ScorchedEarth_C',2],['Blue ringed','SupplyCrate_Level30_Double_ScorchedEarth_C',2],['Purple','SupplyCrate_Level45_ScorchedEarth_C',3],['Purple ringed','SupplyCrate_Level45_Double_ScorchedEarth_C',3],['Yellow','SupplyCrate_Level55_ScorchedEarth_C',4],['Yellow ringed','SupplyCrate_Level55_Double_ScorchedEarth_C',4],['Red','SupplyCrate_Level70_ScorchedEarth_C',5],['Red ringed','SupplyCrate_Level70_Double_ScorchedEarth_C',5],['Cave tier 1','SupplyCrate_Cave_QualityTier1_ScorchedEarth_C',3],['Cave tier 2','SupplyCrate_Cave_QualityTier2_ScorchedEarth_C',4],['Cave tier 3','SupplyCrate_Cave_QualityTier3_ScorchedEarth_C',5]], match:/scorched/i, note:'Scorched Earth has no deep-sea crates.'},
+  'Aberration': {ids:[['White','SupplyCrate_Cave_Aberration_Level10_C',0],['White ringed','SupplyCrate_Cave_Aberration_Level10_Double_C',0],['Green','SupplyCrate_Cave_Aberration_Level25_C',1],['Green ringed','SupplyCrate_Cave_Aberration_Level25_Double_C',1],['Blue','SupplyCrate_Cave_Aberration_Level35_C',2],['Blue ringed','SupplyCrate_Cave_Aberration_Level35_Double_C',2],['Purple','SupplyCrate_Cave_Aberration_Level50_C',3],['Purple ringed','SupplyCrate_Cave_Aberration_Level50_Double_C',3],['Yellow','SupplyCrate_Cave_Aberration_Level65_C',4],['Yellow ringed','SupplyCrate_Cave_Aberration_Level65_Double_C',4],['Red','SupplyCrate_Cave_Aberration_Level80_C',5],['Red ringed','SupplyCrate_Cave_Aberration_Level80_Double_C',5],['Surface blue','SupplyCrate_Level35_Aberrant_Surface_C',2],['Surface purple','SupplyCrate_Level50_Aberrant_Surface_C',3],['Surface yellow','SupplyCrate_Level65_Aberrant_Surface_C',4],['Surface red','SupplyCrate_Level80_Aberrant_Surface_C',5],['Dungeon blue','SupplyCrate_Dungeon_Aberration_Level35_C',2],['Dungeon purple','SupplyCrate_Dungeon_Aberration_Level50_C',3],['Dungeon yellow','SupplyCrate_Dungeon_Aberration_Level65_C',4],['Dungeon red','SupplyCrate_Dungeon_Aberration_Level80_C',5]], match:/aberration/i, note:'Aberration has no deep-sea crates.'},
+  'Extinction': {ids:[['Cave blue','SupplyCrate_Cave_QualityTier1_EX_C',3],['Cave yellow','SupplyCrate_Cave_QualityTier2_EX_C',4],['Cave red','SupplyCrate_Cave_QualityTier3_EX_C',5],['Orbital blue','SupplyCrate_Base_Horde_Easy_C',3],['Orbital yellow','SupplyCrate_Base_Horde_Medium_C',4],['Orbital red','SupplyCrate_Base_Horde_Hard_C',5],['Orbital purple','SupplyCrate_Base_Horde_Legendary_C',5]], match:/extinction/i, note:'The wiki lists only cave and orbital crates for Extinction.'}
+};
+const TIER_COLOR = ['#e8e8e8','#5ee68f','#4aa3ff','#b57bff','#ffd24a','#ff5b5b'];
+
+// Your requested baseline and the values to keep
+const BASELINE = `PerLevelStatsMultiplier_Player[7]=2.5
+PerLevelStatsMultiplier_Player[1]=2.0
+PerLevelStatsMultiplier_DinoTamed[7]=3.0
+PerLevelStatsMultiplier_DinoTamed[1]=3.0
+MatingIntervalMultiplier=0.0625
+EggHatchSpeedMultiplier=25.0
+BabyMatureSpeedMultiplier=100.0
+BabyCuddleIntervalMultiplier=0.005
+BabyImprintAmountMultiplier=100.0
+BabyImprintingStatScaleMultiplier=1.0
+BabyFoodConsumptionSpeedMultiplier=1.0
+bUseSingleplayerSettings=False
+SupplyCrateLootQualityMultiplier=1.5
+ConfigOverrideItemMaxQuantity=(ItemClassString="PrimalItemConsumable_RawPrimeMeat_C",Quantity=(MaxItemQuantity=100,bIgnoreMultiplier=true))
+ConfigOverrideItemMaxQuantity=(ItemClassString="PrimalItemConsumable_RawPrimeMeat_Fish_C",Quantity=(MaxItemQuantity=100,bIgnoreMultiplier=true))`.split('\n');
+const PRESERVE = {XPMultiplier:'0.75', TamingSpeedMultiplier:'3.0', ItemStackSizeMultiplier:'3.0'};
+const ASA_ONLY = ['ExplorerNoteXPMultiplier','AlphaKillXPMultiplier','BossKillXPMultiplier','WildKillXPMultiplier','CaveKillXPMultiplier','TamedKillXPMultiplier','UnclaimedKillXPMultiplier'];
+const VANILLA_WATCH = /^(PerLevelStatsMultiplier_(Player|DinoTamed\w*|DinoWild)\[(0|4|8)\]|\w*DamageMultiplier|\w*FoodDrainMultiplier|\w*ResistanceMultiplier|PlayerBaseStatMultipliers\[(0|4|8)\])$/i;
+
+// ---------- state ----------
+let desk, sample, home, svcId, gs = null, cfg = {}, edits = {};
+let ini = {path:null, server:null, source:null, err:''}; // server = last text read back from server
+let base = null, draft = '', pastedVerify = null, loot = {map:null, confirmed:false, crates:{}};
+
+// ---------- small helpers ----------
+function say(el, text, kind){ $(el).innerHTML = text ? `<div class="msg ${kind === true ? 'err' : kind || ''}">${esc(text)}</div>` : ''; }
+function setStatus(kind, text){ const p = $('status'); p.className = 'pill ' + kind; p.lastElementChild.textContent = text; }
+const norm = t => (t || '').replace(/\r\n/g,'\n').split('\n').map(l => l.trim()).filter(Boolean).join('\n');
+const fmt = s => { if (!isFinite(s)) return '—'; s = Math.round(s); if (s < 60) return s + 's'; const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m ${s%60}s`; };
+const num = v => { const n = parseFloat(v); return isFinite(n) ? n : null; };
+const stamp = () => new Date().toLocaleString('sv').replace(/[: ]/g,'-');
+
+function drawIcon(){
+  const c = $('icon'), x = c.getContext('2d');
+  const g = x.createLinearGradient(0,0,256,256); g.addColorStop(0,'#1f5a45'); g.addColorStop(1,'#0b1913');
+  x.fillStyle = g; x.beginPath(); x.roundRect(0,0,256,256,56); x.fill();
+  x.strokeStyle = '#3fe0c5'; x.lineCap = 'round'; x.lineWidth = 22;
+  [[70,60,120,196],[118,48,166,190],[166,60,206,172]].forEach(([a,b,c2,d]) => { x.beginPath(); x.moveTo(a,b); x.quadraticCurveTo(a+10,(b+d)/2,c2,d); x.stroke(); });
+  return c.toDataURL('image/png');
+}
+const iconUrl = drawIcon();
+
+// ---------- tabs ----------
+const TABS = ['plan','breeding','engrams','loot','file','panel'];
+function route(){
+  const t = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'plan';
+  document.querySelectorAll('[data-tab]').forEach(x => x.hidden = !connected || x.dataset.tab !== t);
+  document.querySelectorAll('#tabs a').forEach(a => a.getAttribute('href') === '#' + t ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+}
+let connected = false;
+window.addEventListener('hashchange', route);
+function showConn(on){
+  connected = on;
+  ['tabs','ctl','foot'].forEach(i => $(i).hidden = !on);
+  ['gate','setup','pick'].forEach(i => $(i).hidden = true);
+  route();
+}
+
+// ---------- Nitrado API through curl ----------
+function run(args){
+  return new Promise((res, rej) => {
+    let out = '', errTxt = '';
+    const p = desk.childProcess.spawn('curl', args);
+    p.stdout.on('data', d => out += d); p.stderr.on('data', d => errTxt += d);
+    p.on('error', e => rej(new Error('Could not run curl: ' + e.message)));
+    p.on('close', code => code === 0 ? res(out) : rej(new Error('Network error: ' + (errTxt.trim() || 'curl exited ' + code))));
+  });
+}
+async function api(method, path, params){
+  const q = params ? '?' + new URLSearchParams(Object.entries(params).filter(([,v]) => v != null)) : '';
+  const out = await run(['-s','-S','-X',method,'-H','@'+home+'/.ark-server-control/auth.txt','-H','Accept: application/json', API+path+q]);
+  let j; try { j = JSON.parse(out); } catch { throw new Error('Nitrado sent an unexpected reply: ' + out.slice(0, 160)); }
+  if (j.status !== 'success') throw new Error(j.message || 'Nitrado refused the request.');
+  return j.data;
+}
+const fsPath = p => `/services/${svcId}/gameservers/file_server/${p}`;
+
+// ---------- Game.ini discovery with a visible log ----------
+const diagLog = [];
+function diag(line){ diagLog.push(line); $('diag').textContent = diagLog.join('\n'); }
+async function exists(path){
+  try { await api('GET', fsPath('size'), {file:path}); diag('✓ found  ' + path); return true; }
+  catch (e){ diag('✗ ' + path + '  — ' + e.message); return false; }
+}
+async function listDir(dir){
+  try { const d = await api('GET', fsPath('list'), {dir}); diag('✓ listed ' + dir + ' (' + (d.entries || []).length + ' entries)'); return d.entries || []; }
+  catch (e){ diag('✗ list ' + dir + '  — ' + e.message); return null; }
+}
+async function iniLocate(){
+  if (ini.path) return ini.path;
+  diagLog.length = 0; diag('Searching for Game.ini on service ' + svcId + ' (game: ' + (gs.game || '?') + ')');
+  const typed = $('iniPath').value.trim();
+  if (typed && await exists(typed)) return ini.path = typed;
+  if (cfg.iniPath && cfg.iniPath !== typed && await exists(cfg.iniPath)) return ini.path = cfg.iniPath;
+  const g = gs.game || 'arkxb', u = gs.username, gsp = gs.game_specific?.path;
+  const roots = [...new Set([gsp, u && `/games/${u}/ftproot/${g}/`, u && `/games/${u}/noftp/${g}/`, u && `/games/${u}/ftproot/`].filter(Boolean).map(r => r.endsWith('/') ? r : r + '/'))];
+  diag('Roots to try: ' + roots.join(', '));
+  for (const r of roots){
+    const cfgDir = r + 'ShooterGame/Saved/Config';
+    const entries = await listDir(cfgDir);
+    const subdirs = entries ? entries.filter(e => e.type === 'dir').map(e => e.path || (cfgDir + '/' + e.name)) : ['WindowsServer','LinuxServer','XboxOne','WinGDK'].map(n => cfgDir + '/' + n);
+    for (const d of subdirs){ if (await exists(d.replace(/\/$/,'') + '/Game.ini')) { ini.path = d.replace(/\/$/,'') + '/Game.ini'; cfg.iniPath = ini.path; await saveCfg(); return ini.path; } }
+  }
+  diag('No Game.ini found. Nitrado may not expose this server\'s config files to the file API. Use Paste mode on the Plan tab.');
+  throw new Error('Couldn\'t reach Game.ini through Nitrado\'s file API. The Game.ini access tab lists every path tried. You can paste the file instead.');
+}
+async function iniDownload(){
+  const path = await iniLocate();
+  const d = await api('GET', fsPath('download'), {file:path});
+  const url = d?.token?.url; if (!url) throw new Error('Nitrado gave no download link for ' + path);
+  const text = await run(['-s','-S','-L', url]);
+  if (/^\s*\{"status"\s*:\s*"error"/.test(text)) throw new Error('Download refused: ' + text.slice(0, 160));
+  return text;
+}
+async function iniUploadAndVerify(text){
+  const path = await iniLocate();
+  await desk.fs.mkdir(DIR + '/backups', {recursive:true});
+  const before = await iniDownload();
+  await desk.fs.writeFile(`${DIR}/backups/Game-server-before-${stamp()}.ini`, before, 'utf8');
+  await desk.fs.writeFile(`${DIR}/backups/Game-draft-${stamp()}.ini`, text, 'utf8');
+  await desk.fs.writeFile(DIR + '/upload.ini', text, 'utf8');
+  const dir = path.slice(0, path.lastIndexOf('/')), name = path.slice(path.lastIndexOf('/') + 1);
+  const d = await api('POST', fsPath('upload'), {path:dir, file:name});
+  if (!d?.token?.url) throw new Error('Nitrado gave no upload link.');
+  const out = await run(['-s','-S','-X','POST','-H','Content-Type: application/binary','-H','token: ' + d.token.token,'--data-binary','@' + home + '/.ark-server-control/upload.ini', d.token.url]);
+  if (/"status"\s*:\s*"error"/.test(out)) throw new Error('Nitrado refused the upload: ' + out.slice(0, 160));
+  const after = await iniDownload();
+  ini.server = after;
+  return norm(after) === norm(text);
+}
+
+// ---------- ini text tools ----------
+const keyOf = l => (l.split('=')[0] || '').trim();
+const idOf = l => (l.match(/(SupplyCrateClassString|ItemClassString|EngramClassName|DinoNameTag|DinoClassString|NPCClassString)\s*=\s*"?([^",)\s]+)/i) || [])[2]?.toLowerCase();
+function section(text){
+  const L = (text || '').replace(/\r\n/g,'\n').split('\n');
+  const s = L.findIndex(l => l.trim().toLowerCase() === SEC);
+  if (s < 0) return [];
+  let e = s + 1; while (e < L.length && !/^\s*\[/.test(L[e])) e++;
+  return L.slice(s + 1, e).map(l => l.trim()).filter(Boolean);
+}
+const getVals = (text, key) => section(text).filter(l => keyOf(l).toLowerCase() === key.toLowerCase()).map(l => l.slice(l.indexOf('=') + 1));
+const getVal = (text, key) => getVals(text, key).at(-1) ?? null;
+function iniMerge(text, {set = {}, lines = [], remove = [], removeIds = []} = {}){
+  const crlf = /\r\n/.test(text || ''), L = (text || '').replace(/\r\n/g,'\n').split('\n');
+  let s = L.findIndex(l => l.trim().toLowerCase() === SEC);
+  if (s < 0){ while (L.length && L[L.length-1].trim() === '') L.pop(); if (L.length) L.push(''); L.push(SEC); s = L.length - 1; }
+  let e = s + 1; while (e < L.length && !/^\s*\[/.test(L[e])) e++;
+  const k = l => keyOf(l).toLowerCase();
+  let body = L.slice(s + 1, e).filter(l => l.trim() !== '');
+  const rm = remove.map(x => x.toLowerCase()); body = body.filter(l => !rm.includes(k(l)));
+  for (const [key, id] of removeIds) body = body.filter(l => !(k(l) === key.toLowerCase() && idOf(l) === id.toLowerCase()));
+  for (const [key, v] of Object.entries(set)){ body = body.filter(l => k(l) !== key.toLowerCase()); body.push(`${key}=${v}`); }
+  for (const line of lines){ const kk = k(line), id = idOf(line); body = body.filter(l => !(k(l) === kk && (id ? idOf(l) === id : l.trim() === line.trim()))); body.push(line.trim()); }
+  return [...L.slice(0, s + 1), ...body, ...(e < L.length ? ['', ...L.slice(e)] : [''])].join(crlf ? '\r\n' : '\n');
+}
+function balanced(l){ let d = 0, q = false; for (const c of l){ if (c === '"') q = !q; else if (!q){ if (c === '(') d++; else if (c === ')'){ d--; if (d < 0) return false; } } } return d === 0 && !q; }
+function validate(text){
+  const out = [], S = section(text);
+  if (!S.length && !/\[\/script\/shootergame\.shootergamemode\]/i.test(text)) out.push(['e', `Missing the ${SEC} section header.`]);
+  const singles = {};
+  S.forEach((l, i) => {
+    if (!l.includes('=')) { out.push(['e', `Line without "=": ${l.slice(0, 80)}`]); return; }
+    const key = keyOf(l);
+    if (!balanced(l)) out.push(['e', `Unbalanced brackets or quotes in ${key} (line ${i + 1} of the section).`]);
+    if (/^ConfigOverride/i.test(key) && /\s/.test(l.replace(/"[^"]*"/g, ''))) out.push(['w', `${key} has spaces; ARK needs these lines without spaces. The loot builder writes them without spaces.`]);
+    if (ASA_ONLY.some(a => a.toLowerCase() === key.toLowerCase())) out.push(['e', `${key} is a Survival Ascended option and doesn't exist in Survival Evolved.`]);
+    if (VANILLA_WATCH.test(key)) out.push(['w', `${key} changes health, damage, food or resistance, which you asked to keep vanilla.`]);
+    if (!/^(ConfigOverride|EngramEntryAutoUnlocks|OverrideNamedEngramEntries|OverrideEngramEntries|HarvestResourceItemAmountClassMultipliers|DinoSpawnWeightMultipliers|LevelExperienceRampOverrides|ItemStatClamps|ExcludeItemIndices|NPCReplacements|PerLevelStatsMultiplier|PlayerBaseStatMultipliers|MutagenLevelBoost|DinoClass|TamedDinoClass)/i.test(key)) {
+      const lk = key.toLowerCase(); if (singles[lk]) out.push(['e', `${key} appears more than once; ARK uses only one value.`]); singles[lk] = 1;
+    }
+    if (/^ConfigOverrideSupplyCrateItems$/i.test(key)){
+      const cls = [...l.matchAll(/ItemClassStrings=\(([^)]*)\)/g)], wts = [...l.matchAll(/ItemsWeights=\(([^)]*)\)/g)];
+      cls.forEach((m, j) => { const n1 = m[1].split(',').length, n2 = (wts[j]?.[1] || '').split(',').length; if (n1 !== n2) out.push(['e', `A loot entry in ${idOf(l)} has ${n1} items but ${n2} weights.`]); });
+      for (const m of l.matchAll(/"(PrimalItem[^"]+)"/g)) if (!ITEM_BY_CLS.has(m[1].toLowerCase())) out.push(['w', `Unknown item class ${m[1]} (not in this app's wiki list; check the spelling).`]);
+    }
+    if (/^ConfigOverrideItemMaxQuantity$/i.test(key)){ const c = idOf(l); if (c && !ITEM_BY_CLS.has(c)) out.push(['w', `Stack override for ${c} isn't in this app's item list; check the class name.`]); }
+  });
+  const q = num(getVal(text, 'SupplyCrateLootQualityMultiplier'));
+  const hasLoot = S.some(l => /^ConfigOverrideSupplyCrateItems=/i.test(l));
+  if (hasLoot && q != null && q !== 1) out.push(['e', `SupplyCrateLootQualityMultiplier is ${q} while custom loot tables exist, so custom quality would be multiplied twice. Set it to 1.0.`]);
+  if (q != null && (q < 1 || q > 5)) out.push(['w', 'SupplyCrateLootQualityMultiplier only accepts 1.0 to 5.0.']);
+  if (/^true$/i.test(getVal(text, 'bAutoUnlockAllEngrams') || '')) out.push(['e', 'bAutoUnlockAllEngrams=true unlocks every engram at once, including boss Tek. Remove it to use per-level unlocks.']);
+  if (!out.some(o => o[0] === 'e')) out.push(['o', 'No errors found.']);
+  return out;
+}
+
+// ---------- draft ----------
+function setDraft(t, why){
+  draft = t; $('draft').value = t;
+  const v = t.trim() ? validate(t) : [['o', 'Waiting for a Game.ini: load it from the server or paste it.']];
+  $('valList').innerHTML = v.map(([k, m]) => `<li class="${k}">${k === 'e' ? 'Error: ' : k === 'w' ? 'Check: ' : ''}${esc(m)}</li>`).join('');
+  const ne = v.filter(x => x[0] === 'e').length, nw = v.filter(x => x[0] === 'w').length;
+  $('valInfo').textContent = !t.trim() ? 'Waiting for a file.' : `${ne} error${ne === 1 ? '' : 's'}, ${nw} warning${nw === 1 ? '' : 's'}` + (ne ? ': see the list under the preview.' : '');
+  $('diffBox').innerHTML = diffHtml(base ?? '', t);
+  $('bSaveSrv').disabled = !ini.path || v.some(x => x[0] === 'e');
+  if (why) say('planMsg', why, 'okm');
+  pastedVerify = null;
+  renderStatus(); readBreedInputs(); persistDraft();
+}
+async function persistDraft(){ try { await desk.fs.writeFile(DIR + '/draft.ini', draft, 'utf8'); } catch {} }
+function diffHtml(a, b){
+  const A = norm(a).split('\n').filter(Boolean), B = norm(b).split('\n').filter(Boolean), sa = new Set(A), sb = new Set(B);
+  const del = A.filter(l => !sb.has(l)), add = B.filter(l => !sa.has(l));
+  if (!del.length && !add.length) return '<p class="small muted">No changes from the starting file.</p>';
+  const cut = s => s.length > 220 ? s.slice(0, 220) + '…' : s;
+  return `<div class="diff">${del.map(l => `<div class="del">− ${esc(cut(l))}</div>`).join('')}${add.map(l => `<div class="add">+ ${esc(cut(l))}</div>`).join('')}</div><p class="small muted">${add.length} lines added or changed, ${del.length} removed.</p>`;
+}
+async function useSource(text, kind){
+  base = text; ini.source = kind;
+  await desk.fs.mkdir(DIR + '/backups', {recursive:true});
+  await desk.fs.writeFile(`${DIR}/backups/Game-${kind}-original-${stamp()}.ini`, text, 'utf8');
+  $('srcInfo').textContent = kind === 'server' ? `Loaded from the server (${ini.path}). Backup saved on this PC.` : 'Pasted by you. Backup saved on this PC. Saving to the server is off until Game.ini access works.';
+  setDraft(text, kind === 'server' ? 'Loaded your Game.ini from the server and backed it up.' : 'Using your pasted Game.ini. A backup copy is saved on this PC.');
+  detectMapFromIni();
+}
+
+// ---------- status board ----------
+function serverVal(key){ const t = ini.server ?? pastedVerify; return t == null ? undefined : getVal(t, key); }
+function statusOf({want, inDraft, onServer, unsupported, manual, calc}){
+  if (unsupported) return ['unsupported','Unsupported'];
+  if (calc != null) return calc ? ['calc','Checked ✓'] : ['unsupported','Check failed'];
+  if (manual) return ['manual', manual];
+  if (onServer !== undefined && onServer === want) return ['confirmed', ini.server != null ? 'Confirmed' : 'Confirmed (pasted copy)'];
+  if (inDraft === want) return ['pending', ini.path ? 'Pending' : 'Pending (manual paste)'];
+  return ['pending', 'Not in draft'];
+}
+function row(what, want, inDraft, onServer, st){ return `<tr><td>${esc(what)}</td><td><code>${esc(want ?? '')}</code></td><td><code>${esc(inDraft ?? '—')}</code></td><td><code>${esc(onServer === undefined ? (ini.path ? 'not read yet' : 'no access') : onServer ?? '—')}</code></td><td><span class="tag t-${st[0]}">${esc(st[1])}</span></td></tr>`; }
+const lineVal = l => l.slice(l.indexOf('=') + 1);
+function renderStatus(){
+  const R = [];
+  for (const l of BASELINE){
+    const key = keyOf(l), want = lineVal(l);
+    if (/^ConfigOverrideItemMaxQuantity$/i.test(key)){
+      const id = idOf(l), find = t => t == null ? undefined : (section(t).find(x => keyOf(x) === key && idOf(x) === id) ? lineVal(section(t).find(x => keyOf(x) === key && idOf(x) === id)) : null);
+      const d = find(draft), s = find(ini.server ?? pastedVerify);
+      R.push(row(`Stack size ${ITEM_BY_CLS.get(id)?.name || id}`, 'MaxItemQuantity=100', d ? (d.match(/MaxItemQuantity=(\d+)/) || [])[0] : null, s === undefined ? undefined : s ? (s.match(/MaxItemQuantity=(\d+)/) || [])[0] : null, statusOf({want:want, inDraft:d, onServer:s})));
+      continue;
+    }
+    let w = want;
+    if (key === 'SupplyCrateLootQualityMultiplier' && hasCustomLoot(draft)) w = '1.0';
+    R.push(row(key + (w !== want ? ' (1.0 because custom loot is on)' : ''), w, getVal(draft, key), serverVal(key), statusOf({want:w, inDraft:getVal(draft, key), onServer:serverVal(key)})));
+  }
+  for (const [k, v] of Object.entries(PRESERVE)){
+    const s = flat().find(x => x.key.toLowerCase() === k.toLowerCase());
+    const st = !s ? ['manual','Manual: check in panel'] : (num(s.val) === num(v) ? ['confirmed','Confirmed (panel)'] : ['pending','Differs: fix in Panel tab']);
+    R.push(row(`${k} (GameUserSettings, kept)`, v, '—', s ? s.val : undefined, st));
+  }
+  const engD = getVals(draft, 'EngramEntryAutoUnlocks').length, engS = (ini.server ?? pastedVerify) == null ? undefined : getVals(ini.server ?? pastedVerify, 'EngramEntryAutoUnlocks').length;
+  R.push(row('Per-level engram unlocks (no boss Tek)', 'on', engD ? engD + ' lines' : null, engS === undefined ? undefined : engS ? engS + ' lines' : null, engS ? ['confirmed', ini.server ? 'Confirmed' : 'Confirmed (pasted copy)'] : engD ? ['pending','Pending'] : ['pending','Not in draft']));
+  R.push(row('Explorer Note XP off', '—', '—', '—', ['unsupported','Unsupported in Survival Evolved']));
+  R.push(row('Alpha kill XP off', '—', '—', '—', ['unsupported','Unsupported in Survival Evolved']));
+  const lootD = section(draft).filter(l => /^ConfigOverrideSupplyCrateItems=/i.test(l)).length, lootS = (ini.server ?? pastedVerify) == null ? undefined : section(ini.server ?? pastedVerify).filter(l => /^ConfigOverrideSupplyCrateItems=/i.test(l)).length;
+  R.push(row(`Custom supply drops${loot.map ? ' (' + loot.map + ')' : ''}`, 'custom tables', lootD ? lootD + ' crates' : null, lootS === undefined ? undefined : lootS ? lootS + ' crates' : null, !loot.confirmed ? ['manual','Manual: confirm your map first'] : lootS && lootS === lootD ? ['confirmed', ini.server ? 'Confirmed in file' : 'Confirmed (pasted copy)'] : lootD ? ['pending','Pending'] : ['pending','Not in draft']));
+  if (lootD) R.push(row('Custom loot works on Xbox', 'in-game test', '—', '—', ['manual','Manual: open one crate of each type in-game']));
+  const ex = flat().find(s => /expert/i.test(s.key));
+  R.push(row('Nitrado Expert mode (keeps your Game.ini)', 'on', '—', ex ? ex.val : undefined, ex ? (/^(true|1|yes|on)$/i.test(ex.val) ? ['confirmed','Confirmed (panel)'] : ['manual','Manual: turn on in Nitrado']) : ['manual','Manual: make sure it is on']));
+  const imp = imprintCheck(breedVals());
+  R.push(row('One care gives 100% imprint before grown up', 'all creatures', imp.fail.length ? imp.fail.length + ' fail' : 'all pass', '—', imp.fail.length ? ['unsupported','Check failed'] : ['calc','Checked ✓']));
+  const vanillaBad = section(draft).filter(l => VANILLA_WATCH.test(keyOf(l)));
+  R.push(row('Health, damage, food stay vanilla', 'untouched', vanillaBad.length ? vanillaBad.length + ' lines change them' : 'untouched', '—', vanillaBad.length ? ['pending','Check draft'] : ['calc','Checked ✓']));
+  $('statusTbl').tBodies[0].innerHTML = R.join('');
+}
+const hasCustomLoot = t => section(t).some(l => /^ConfigOverrideSupplyCrateItems=/i.test(l));
+
+// ---------- breeding ----------
+function breedVals(){
+  const g = (id, key) => num($(id).value) ?? num(getVal(draft, key)) ?? 1;
+  return {mate:g('bMate','MatingIntervalMultiplier'), hatch:g('bHatch','EggHatchSpeedMultiplier'), mature:g('bMature','BabyMatureSpeedMultiplier'), cuddle:g('bCuddle','BabyCuddleIntervalMultiplier'), imprint:g('bImprint','BabyImprintAmountMultiplier')};
+}
+function readBreedInputs(){
+  const map = {bMate:'MatingIntervalMultiplier', bHatch:'EggHatchSpeedMultiplier', bMature:'BabyMatureSpeedMultiplier', bCuddle:'BabyCuddleIntervalMultiplier', bImprint:'BabyImprintAmountMultiplier'};
+  for (const [id, key] of Object.entries(map)) if (document.activeElement !== $(id)) $(id).value = getVal(draft, key) ?? '1.0';
+  renderBreeding();
+}
+function dinoCalc(d, v){
+  const mat = d.mat / v.mature, interval = DCIT * v.cuddle;
+  const n = Math.floor(mat / interval); // cares that fit before grown up; wiki: 100% / floor(TotalMaturationTime / cuddleInterval)
+  const per = n < 1 ? 0 : Math.min(1, v.imprint / n);
+  return {inc:d.inc / v.hatch, mat, mMin:d.mMin * v.mate, mMax:d.mMax * v.mate, interval, per, one: per >= 1 && interval < mat};
+}
+function imprintCheck(v){ const fail = DINOS.filter(d => !dinoCalc(d, v).one).map(d => d.name); return {fail}; }
+function renderBreeding(){
+  const v = breedVals(), all = $('allDinos').checked;
+  const list = all ? [...DINOS].sort((a, b) => a.name.localeCompare(b.name)) : POPULAR.map(n => DINOS.find(d => d.name === n)).filter(Boolean);
+  $('breedTbl').tBodies[0].innerHTML = list.map(d => { const c = dinoCalc(d, v); return `<tr><td>${esc(d.name)}</td><td>${fmt(c.inc)} ${d.kind === 'p' ? '<span class="muted">(pregnancy)</span>' : ''}</td><td>${fmt(c.mat)}</td><td>${c.mMax ? fmt(c.mMin) + ' – ' + fmt(c.mMax) : '—'}</td><td>${fmt(c.interval)}</td><td>${Math.round(c.per * 1000) / 10}%</td><td class="${c.one ? 'yes' : 'no'}">${c.one ? 'Yes' : c.per === 0 ? 'No: grows up before first care' : 'No: needs ' + Math.ceil(1 / c.per) + ' cares'}</td></tr>`; }).join('');
+  const f = imprintCheck(v).fail;
+  $('breedSummary').innerHTML = `<div class="msg ${f.length ? 'err' : 'okm'}">${f.length ? `${f.length} of ${DINOS.length} creatures can't reach 100% from one care: ${esc(f.slice(0, 12).join(', '))}${f.length > 12 ? '…' : ''}. Raise BabyImprintAmountMultiplier or lower BabyCuddleIntervalMultiplier so care comes before they grow up.` : `All ${DINOS.length} breedable creatures in the list get 100% imprint from their first care, and that care comes before they grow up. The tightest is ${esc(tightest(v))}.`}</div>`;
+}
+function tightest(v){ let best = null; for (const d of DINOS){ const c = dinoCalc(d, v), gap = c.mat - c.interval; if (!best || gap < best.gap) best = {name:d.name, gap}; } return `${best.name} (care at ${fmt(DCIT * v.cuddle)}, grown up ${fmt(best.gap)} later)`; }
+
+// ---------- engrams ----------
+function engramLines(){ return ENGRAMS.filter(e => !e.tek || $('tekLevel').checked).map(e => `EngramEntryAutoUnlocks=(EngramClassName="${e.cls}",LevelToAutoUnlock=${e.lvl})`); }
+
+// ---------- loot ----------
+const POOLS = [
+  {gear:['Stone Pick','Stone Hatchet','Spear','Bow','Slingshot','Wooden Club','Torch'], armor:['Cloth Shirt','Cloth Pants','Cloth Hat','Hide Shirt','Hide Pants','Wooden Shield'], supply:['Fiber','Thatch','Wood','Stone','Flint','Hide','Stone Arrow'], qual:[1,2], bp:.10, qty:[5,20]},
+  {gear:['Metal Pick','Metal Hatchet','Crossbow','Simple Pistol','Metal Sickle','Bola'], armor:['Fur Chestpiece','Fur Leggings','Hide Hat','Raptor Saddle','Trike Saddle','Parasaur Saddle','Stego Saddle'], supply:['Metal Ingot','Gunpowder','Simple Bullet','Sparkpowder','Cementing Paste','Narcotic'], qual:[1,3], bp:.15, qty:[5,20]},
+  {gear:['Longneck Rifle','Shotgun','Pike','Sword','Climbing Pick','Harpoon Launcher'], armor:['Chitin Chestpiece','Chitin Leggings','Chitin Helmet','Ghillie Chestpiece','Ankylo Saddle','Carno Saddle','Sabertooth Saddle','Pteranodon Saddle'], supply:['Simple Rifle Ammo','Simple Shotgun Ammo','Tranq Arrow','Polymer','Crystal','Obsidian'], qual:[1.5,4], bp:.20, qty:[5,25]},
+  {gear:['Pump-Action Shotgun','Fabricated Pistol','Assault Rifle','Compound Bow','Chainsaw','Grenade'], armor:['Flak Chestpiece','Flak Leggings','Flak Helmet','Argentavis Saddle','Rex Saddle','Spino Saddle','Megalodon Saddle'], supply:['Advanced Bullet','Advanced Rifle Bullet','Metal Arrow','Electronics','Tranquilizer Dart','Polymer'], qual:[2,5], bp:.25, qty:[10,30]},
+  {gear:['Fabricated Sniper Rifle','Rocket Launcher','C4 Remote Detonator','Harpoon Launcher','Compound Bow','Electric Prod'], armor:['Flak Chestpiece','Riot Chestpiece','Riot Helmet','SCUBA Tank','Quetz Saddle','Mosasaur Saddle','Paracer Platform Saddle','Therizinosaurus Saddle'], supply:['Advanced Sniper Bullet','Rocket Propelled Grenade','C4 Charge','Shocking Tranquilizer Dart','Electronics','Metal Ingot'], qual:[3,6], bp:.30, qty:[10,40]},
+  {gear:['Rocket Launcher','Fabricated Sniper Rifle','Assault Rifle','Pump-Action Shotgun','Compound Bow'], armor:['Riot Chestpiece','Riot Leggings','Riot Helmet','Riot Gauntlets','Riot Boots','Giganotosaurus Saddle','Quetz Platform Saddle','Bronto Platform Saddle','Mosasaur Platform Saddle','Plesiosaur Platform Saddle'], supply:['Rocket Propelled Grenade','Advanced Sniper Bullet','C4 Charge','Shocking Tranquilizer Dart','Element','Absorbent Substrate'], qual:[4,8], bp:.35, qty:[10,50]}
+];
+function starter(tier, ringed){
+  const P = POOLS[tier], mk = (names, isRes) => names.map(n => ITEM_BY_NAME.get(n.toLowerCase())).filter(Boolean).map(it => ({name:it.name, cls:it.cls, w:1, qMin:isRes ? P.qty[0] : 1, qMax:isRes ? P.qty[1] : 1, quMin:isRes ? 1 : P.qual[0], quMax:isRes ? 1 : P.qual[1], bp:isRes ? 0 : Math.round(P.bp * 100)}));
+  return {on:true, append:false, minSets:ringed ? 2 : 1, maxSets:ringed ? 4 : 3, sets:[
+    {name:'Gear', min:1, max:ringed ? 3 : 2, w:1, entries:mk(P.gear, false)},
+    {name:'Armor and saddles', min:1, max:ringed ? 3 : 2, w:1, entries:mk(P.armor, false)},
+    {name:'Supplies', min:1, max:ringed ? 4 : 3, w:1.5, entries:mk(P.supply, true)}]};
+}
+const nf = x => { const n = Number(x); return isFinite(n) ? (Math.round(n * 1e6) / 1e6).toString().replace(/^(\d+)$/, '$1.0') : '1.0'; };
+const ni = x => Math.max(0, Math.round(Number(x) || 0));
+function crateLine(id, c){
+  const sets = c.sets.filter(s => s.entries.length).map(s => `(SetName="${s.name.replace(/[^\w ]/g,'').replace(/ /g,'_')}",MinNumItems=${ni(s.min)},MaxNumItems=${ni(s.max)},NumItemsPower=1.0,SetWeight=${nf(s.w)},bItemsRandomWithoutReplacement=true,ItemEntries=(${s.entries.map(e => `(EntryWeight=${nf(e.w)},ItemClassStrings=("${e.cls}"),ItemsWeights=(1.0),MinQuantity=${nf(e.qMin)},MaxQuantity=${nf(e.qMax)},MinQuality=${nf(e.quMin)},MaxQuality=${nf(e.quMax)},bForceBlueprint=${e.bp >= 100},ChanceToBeBlueprintOverride=${nf(Math.min(100, Math.max(0, e.bp)) / 100)})`).join(',')}))`);
+  return `ConfigOverrideSupplyCrateItems=(SupplyCrateClassString="${id}",MinItemSets=${ni(c.minSets)},MaxItemSets=${ni(c.maxSets)},NumItemSetsPower=1.0,bSetsRandomWithoutReplacement=true${c.append ? ',bAppendItemSets=true' : ''},ItemSets=(${sets.join(',')}))`;
+}
+function renderCrates(){
+  const M = MAPS[loot.map]; if (!M) return;
+  $('crates').innerHTML = M.ids.map(([label, id, tier]) => {
+    const c = loot.crates[id];
+    return `<details class="crate" data-id="${esc(id)}"><summary><i style="background:${TIER_COLOR[tier]}"></i><b>${esc(label)}</b><code class="small muted">${esc(id)}</code><span class="small ${c?.on ? '' : 'muted'}">${c ? (c.on ? c.sets.reduce((n, s) => n + s.entries.length, 0) + ' items, on' : 'off') : 'vanilla'}</span></summary><div class="body">${c ? crateEditor(id, c) : `<div class="row"><button class="sm" data-act="new" data-tier="${tier}" data-ring="${/ringed/.test(label) ? 1 : 0}">Start a custom table</button><span class="small muted">Left alone, this crate keeps vanilla loot.</span></div>`}</div></details>`;
+  }).join('');
+  $('lootInfo').textContent = Object.values(loot.crates).filter(c => c.on).length + ' custom crates';
+}
+function crateEditor(id, c){
+  return `<div class="row"><label class="small"><input type="checkbox" data-f="on" ${c.on ? 'checked' : ''}> Use this table</label><label class="small"><input type="checkbox" data-f="append" ${c.append ? 'checked' : ''}> Add to vanilla loot instead of replacing it</label><button class="sm danger" data-act="del">Back to vanilla</button></div>
+  <div class="mini" style="margin-top:8px"><div><label>Min item sets</label><input data-f="minSets" value="${esc(c.minSets)}"></div><div><label>Max item sets</label><input data-f="maxSets" value="${esc(c.maxSets)}"></div></div>
+  ${c.sets.map((s, si) => `<div class="set" data-si="${si}"><div class="mini"><div><label>Set name</label><input data-s="name" value="${esc(s.name)}"></div><div><label>Min items</label><input data-s="min" value="${esc(s.min)}"></div><div><label>Max items</label><input data-s="max" value="${esc(s.max)}"></div><div><label>Drop weight</label><input data-s="w" value="${esc(s.w)}"></div></div>
+   <div class="scroll"><table class="ent"><thead><tr><th>Item</th><th>Chance weight</th><th>Qty min</th><th>Qty max</th><th>Quality min</th><th>Quality max</th><th>Blueprint %</th><th></th></tr></thead><tbody>${s.entries.map((e, ei) => `<tr data-ei="${ei}"><td><input list="itemList" data-e="name" value="${esc(e.name)}" style="min-width:190px"></td><td><input class="n" data-e="w" value="${esc(e.w)}"></td><td><input class="n" data-e="qMin" value="${esc(e.qMin)}"></td><td><input class="n" data-e="qMax" value="${esc(e.qMax)}"></td><td><input class="n" data-e="quMin" value="${esc(e.quMin)}"></td><td><input class="n" data-e="quMax" value="${esc(e.quMax)}"></td><td><input class="n" data-e="bp" value="${esc(e.bp)}"></td><td><button class="sm" data-act="rmE" aria-label="Remove item">✕</button></td></tr>`).join('')}</tbody></table></div>
+   <div class="row"><button class="sm" data-act="addE">Add item</button><button class="sm" data-act="rmS">Remove set</button></div></div>`).join('')}
+  <div class="row"><button class="sm" data-act="addS">Add item set</button></div>
+  <p class="small muted">Chance weight: higher picks the item more often within its set. Quality: higher rolls better items (crates also scale by the server's difficulty). Blueprint %: chance the item drops as a blueprint; 100 forces it.</p>`;
+}
+async function saveLoot(){ try { await desk.fs.writeFile(DIR + '/loot.json', JSON.stringify(loot), 'utf8'); } catch {} }
+function detectMap(){
+  const cands = flat().filter(s => /(^|_)map($|name)|servermap|activemap|^map/i.test(s.key) && !/show|marker|player/i.test(s.key));
+  const raw = (cands[0]?.val || '').toString();
+  const hit = Object.entries(MAPS).find(([, m]) => m.match.test(raw.replace(/[\s_]/g, '')));
+  return {raw, key:cands[0] ? cands[0].cat + '.' + cands[0].key : null, map:hit?.[0] || null};
+}
+function detectMapFromIni(){ renderMapDetect(); }
+function renderMapDetect(){
+  const d = detectMap();
+  if (!loot.map) loot.map = d.map;
+  $('mapSel').value = loot.map || '';
+  $('mapDetect').innerHTML = d.map ? `Detected <b>${esc(d.map)}</b> from <code>${esc(d.key)}</code> = ${esc(d.raw)}` : d.raw ? `Panel setting <code>${esc(d.key)}</code> = ${esc(d.raw)}; pick the matching map.` : 'Couldn\'t detect the map from the panel; pick it.';
+  $('mapPill').hidden = !loot.map; $('mapName').textContent = (loot.map || '') + (loot.confirmed ? '' : ' (unconfirmed)');
+  $('lootBody').hidden = !loot.confirmed;
+  if (loot.confirmed) renderCrates();
+}
+
+// ---------- panel settings ----------
+const flat = () => Object.entries(gs?.settings || {}).flatMap(([cat, o]) => o && typeof o === 'object' ? Object.entries(o).filter(([,v]) => typeof v !== 'object').map(([key,val]) => ({cat,key,val:String(val ?? '')})) : []);
+const secret = k => /pass/i.test(k);
+const nice = k => k.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]/g,' ');
+function renderAll(){
+  const q = $('find').value.trim().toLowerCase();
+  const rows = flat().filter(s => !q || (s.key + ' ' + nice(s.key)).toLowerCase().includes(q)).slice(0, 250);
+  $('setList').innerHTML = rows.map(s => { const id = s.cat + '|' + s.key, v = id in edits ? edits[id] : s.val;
+    return `<div class="set2${id in edits ? ' dirty' : ''}"><label for="s-${esc(id)}">${esc(nice(s.key))}<span>${esc(s.cat)} · ${esc(s.key)}</span></label><input id="s-${esc(id)}" data-id="${esc(id)}" type="${secret(s.key)?'password':'text'}" value="${esc(v)}"></div>`; }).join('') || '<p class="muted">No settings match.</p>';
+  const n = Object.keys(edits).length; $('bSaveAll').disabled = !n; $('bSaveAll').textContent = n ? `Save ${n} and verify` : 'Save and verify';
+}
+async function saveSettingsVerified(changes){
+  const results = [];
+  for (const c of changes){ try { await api('POST', `/services/${svcId}/gameservers/settings`, {category:c.cat, key:c.key, value:c.val}); results.push([c, 'sent']); } catch (e){ results.push([c, 'refused: ' + e.message]); } }
+  await load();
+  const now = new Map(flat().map(s => [s.cat + '|' + s.key, s.val]));
+  return results.map(([c, r]) => [c, r === 'sent' ? (now.get(c.cat + '|' + c.key) === String(c.val) ? 'confirmed' : 'not confirmed (server shows ' + (now.get(c.cat + '|' + c.key) ?? 'nothing') + ')') : r]);
+}
+
+// ---------- boot ----------
+const saveCfg = () => { cfg.serviceId = svcId; return desk.fs.writeFile(DIR + '/config.json', JSON.stringify(cfg), 'utf8'); };
+async function boot(){
+  desk = await claude.use('desktop');
+  if (!desk?.fs){
+    $('gate').hidden = false;
+    const st = await desk?.install?.state?.().catch(() => 'unavailable'), box = $('gateBtn');
+    if (st === 'available' || (st === 'installed' && desk.install.open)){
+      const b = document.createElement('button'); b.className = 'go'; b.textContent = st === 'installed' ? 'Open app' : 'Install as app';
+      b.onclick = () => desk.install[st === 'installed' ? 'open' : 'request']().catch(console.error); box.append(b);
+    } else box.innerHTML = '<p class="muted">Open this page in the Claude desktop app and choose Install as app.</p>';
+    return;
+  }
+  desk.app.dock.setIcon(iconUrl).catch(() => {});
+  desk.window.setOptions({width:1180,height:820,minWidth:420,minHeight:520}).catch(() => {});
+  sample = await claude.use('sample');
+  $('itemList').innerHTML = ITEMS.map(i => `<option value="${esc(i.name)}"></option>`).join('');
+  $('mapSel').innerHTML = '<option value="">Choose map…</option>' + Object.keys(MAPS).map(m => `<option>${esc(m)}</option>`).join('');
+  $('setup').hidden = false; setStatus('', 'Checking…');
+  try {
+    home = await desk.os.homedir();
+    if (!(await desk.fs.exists(DIR + '/auth.txt'))){ setStatus('', 'Not connected'); return; }
+    cfg = JSON.parse(await desk.fs.readFile(DIR + '/config.json','utf8').catch(() => '{}'));
+    loot = Object.assign(loot, JSON.parse(await desk.fs.readFile(DIR + '/loot.json','utf8').catch(() => '{}')));
+    svcId = cfg.serviceId;
+    if (svcId) await load(); else await listServices();
+    const saved = await desk.fs.readFile(DIR + '/draft.ini','utf8').catch(() => null);
+    if (saved){ base = await desk.fs.readFile(DIR + '/draft-base.ini','utf8').catch(() => saved); setDraft(saved); $('srcInfo').textContent = 'Restored your last draft from this PC. Load from the server again to compare with what is live.'; }
+    else setDraft('');
+  } catch (e){ setStatus('off','Not connected'); say('setupMsg', e.message.startsWith('EPERM') ? 'This app needs full access to reach Nitrado. Allow it in the app\'s Permissions.' : e.message, true); }
+}
+async function listServices(){
+  const d = await api('GET','/services');
+  const list = (d.services || []).filter(s => s.type === 'gameserver');
+  if (!list.length){ $('setup').hidden = false; say('setupMsg','No game servers found on this Nitrado account yet.', true); return; }
+  if (list.length === 1){ svcId = list[0].id; await saveCfg(); return load(); }
+  $('svc').innerHTML = list.map(s => `<option value="${esc(s.id)}">${esc(s.details?.name || s.details?.game || 'Server')} (#${esc(s.id)})</option>`).join('');
+  $('setup').hidden = true; $('pick').hidden = false; setStatus('', 'Pick a server');
+}
+async function load(){
+  setStatus('busy','Loading…');
+  const d = await api('GET', `/services/${svcId}/gameservers`);
+  gs = d.gameserver;
+  const st = gs.status, label = {started:'Online',stopped:'Stopped',restarting:'Restarting',stopping:'Stopping',suspended:'Suspended',updating:'Updating'}[st] || st;
+  setStatus(st === 'started' ? 'on' : st === 'stopped' || st === 'suspended' ? 'off' : 'busy', label);
+  $('srvName').textContent = gs.settings?.config?.ServerName || gs.query?.server_name || 'My ARK server';
+  $('game').textContent = [gs.game_human, gs.query?.player_current != null ? `${gs.query.player_current}/${gs.query.player_max} players` : ''].filter(Boolean).join(' · ');
+  showConn(true); renderAll(); renderMapDetect(); renderStatus();
+}
+
+// ---------- events ----------
+$('tokForm').onsubmit = async ev => {
+  ev.preventDefault(); const t = $('tok').value.trim(); if (!t) return;
+  try { home = home || await desk.os.homedir(); await desk.fs.mkdir(DIR, {recursive:true}); await desk.fs.writeFile(DIR + '/auth.txt', 'Authorization: Bearer ' + t + '\n', 'utf8'); $('tok').value = ''; say('setupMsg','Connecting…'); await listServices(); say('setupMsg',''); if (!draft) setDraft(''); }
+  catch (e){ say('setupMsg', e.message, true); }
+};
+$('bPick').onclick = async () => { svcId = $('svc').value; ini = {path:null, server:null, source:null, err:''}; delete cfg.iniPath; await saveCfg(); load().catch(e => say('planMsg', e.message, true)); };
+
+$('bLoadSrv').onclick = async () => {
+  say('planMsg', 'Reading Game.ini from the server…');
+  try { const t = await iniDownload(); ini.server = t; await desk.fs.writeFile(DIR + '/draft-base.ini', t, 'utf8'); await useSource(t, 'server'); $('saveInfo').textContent = 'Server access works: Save to server is available.'; }
+  catch (e){ ini.err = e.message; say('planMsg', e.message + ' Switching to paste mode.', true); $('pasteBox').hidden = false; $('saveInfo').textContent = 'No server access: copy the finished file into Nitrado yourself.'; renderStatus(); }
+};
+$('bFind').onclick = async () => { ini.path = null; try { const t = await iniDownload(); ini.server = t; await desk.fs.writeFile(DIR + '/draft-base.ini', t, 'utf8'); await useSource(t, 'server'); diag('Loaded ' + t.length + ' characters. Open the Plan tab to work on it.'); } catch (e){ diag('Stopped: ' + e.message); } };
+$('bShowPaste').onclick = () => { $('pasteBox').hidden = !$('pasteBox').hidden; };
+$('bUsePaste').onclick = async () => { const t = $('pasteIn').value; if (!t.trim()) return; await desk.fs.writeFile(DIR + '/draft-base.ini', t, 'utf8'); await useSource(t, 'paste'); };
+$('bBaseline').onclick = () => {
+  const set = {}, lines = [];
+  for (const l of BASELINE){ const k = keyOf(l); if (/^ConfigOverride/i.test(k)) lines.push(l); else set[k] = lineVal(l); }
+  if (hasCustomLoot(draft)) set.SupplyCrateLootQualityMultiplier = '1.0';
+  setDraft(iniMerge(draft, {set, lines}), 'Baseline added to the draft. Everything else in your file is unchanged.' + (hasCustomLoot(draft) ? ' SupplyCrateLootQualityMultiplier stays 1.0 because custom loot tables are on.' : ''));
+};
+$('draft').oninput = () => { clearTimeout(window.__dt); window.__dt = setTimeout(() => setDraft($('draft').value), 400); };
+$('bCopy').onclick = async () => { try { await navigator.clipboard.writeText(draft); say('saveMsg', 'Copied the whole Game.ini. In Nitrado: Expert mode on → Game.ini → select all → paste → Save. Then paste it back below to verify.', 'okm'); } catch { say('saveMsg', 'Copy was blocked; select the text in the box and copy it.', true); } };
+$('bSaveLocal').onclick = async () => { const p = `${DIR}/Game-draft-${stamp()}.ini`; await desk.fs.mkdir(DIR, {recursive:true}); await desk.fs.writeFile(p, draft, 'utf8'); say('saveMsg', 'Saved on this PC: ' + p.replace('~', home)); desk.shell.showItemInFolder(p).catch(() => {}); };
+$('bResetDraft').onclick = () => { if (base != null) setDraft(base, 'Draft reset to the starting file.'); };
+$('bSaveSrv').onclick = async () => {
+  const v = validate(draft); if (v.some(x => x[0] === 'e')){ say('saveMsg','Fix the errors listed above first.', true); return; }
+  $('bSaveSrv').disabled = true; say('saveMsg', 'Backing up, uploading and re-reading…');
+  try {
+    const ok = await iniUploadAndVerify(draft);
+    say('saveMsg', ok ? 'Saved and verified: the file on the server now matches the draft exactly. Backups of the old file and the draft are in .ark-server-control/backups. The server has not been restarted; use Restart server when you are ready.' : 'Upload finished, but the file read back from the server does NOT match the draft, so nothing is marked as saved. Nitrado may be rewriting Game.ini (check that Expert mode is on).', ok ? 'okm' : true);
+    $('saveInfo').textContent = ok ? 'Verified on server. Restart when ready.' : 'Not verified.';
+  } catch (e){ say('saveMsg', 'Not saved: ' + e.message, true); }
+  $('bSaveSrv').disabled = false; renderStatus();
+};
+$('bVerifyPaste').onclick = () => {
+  const t = $('verifyIn').value; if (!t.trim()) return;
+  pastedVerify = t;
+  const same = norm(t) === norm(draft);
+  say('saveMsg', same ? 'Your pasted copy from Nitrado matches the draft exactly. Status now shows Confirmed (pasted copy).' : 'Your pasted copy is different from the draft. Compare the status table to see which settings made it.', same ? 'okm' : true);
+  renderStatus();
+};
+$('bAsk').onclick = async () => {
+  const text = $('ask').value.trim(); if (!text) return;
+  if (!sample){ say('askMsg','Claude isn\'t available here. Use the tabs or edit the draft directly.', true); return; }
+  $('bAsk').disabled = true; $('askState').textContent = 'Working…'; say('askMsg','');
+  const prompt = `You edit the Game.ini of an ARK: Survival Evolved server (Nitrado, Xbox/Windows 10 crossplay). Use only ARK: Survival Evolved options, never Survival Ascended-only ones such as ExplorerNoteXPMultiplier or AlphaKillXPMultiplier. Don't change health, damage or food settings unless asked.
+Current [/script/shootergame.shootergamemode] lines:
+"""
+${section(draft).filter(l => !/^EngramEntryAutoUnlocks/i.test(l)).join('\n').slice(0, 15000)}
+"""
+Request: "${text}"
+Reply as JSON only: {"set":{"Key":"value"},"lines":["repeatable lines, e.g. ConfigOverrideItemMaxQuantity=(...)"],"remove":["Key"],"note":"one short sentence, say clearly if something isn't possible in Survival Evolved"}`;
+  try {
+    const r = await sample.json(prompt, {modelTier:'complex'});
+    const lines = (r?.lines || []).map(String).filter(l => !ASA_ONLY.some(a => keyOf(l).toLowerCase() === a.toLowerCase()));
+    const set = Object.fromEntries(Object.entries(r?.set || {}).filter(([k]) => !ASA_ONLY.some(a => a.toLowerCase() === k.toLowerCase())));
+    setDraft(iniMerge(draft, {set, lines, remove:(r?.remove || []).map(String)}), 'Added to the draft. Review the changes in the preview.');
+    say('askMsg', r?.note || 'Done. Nothing is saved until you press Save to server.');
+  } catch (e){ say('askMsg', e?.code === 'not_granted' ? 'Claude access wasn\'t allowed.' : 'Couldn\'t do that: ' + (e?.message || e), true); }
+  finally { $('bAsk').disabled = false; $('askState').textContent = ''; }
+};
+
+// breeding events
+['bMate','bHatch','bMature','bCuddle','bImprint'].forEach(id => $(id).oninput = renderBreeding);
+$('allDinos').onchange = renderBreeding;
+$('bMateCalc').onclick = () => { const h = num($('mateTarget').value); if (!h) return; const m = h * 3600 / 172800; $('bMate').value = (Math.round(m * 10000) / 10000).toString(); $('mateOut').textContent = `MatingIntervalMultiplier ${$('bMate').value} gives ${fmt(64800 * m)} to ${fmt(172800 * m)} (ARK picks a random cooldown between 18 and 48 hours at 1x).`; renderBreeding(); };
+$('bBreedApply').onclick = () => {
+  const v = breedVals();
+  setDraft(iniMerge(draft, {set:{MatingIntervalMultiplier:nf(v.mate), EggHatchSpeedMultiplier:nf(v.hatch), BabyMatureSpeedMultiplier:nf(v.mature), BabyCuddleIntervalMultiplier:String(v.cuddle), BabyImprintAmountMultiplier:nf(v.imprint)}}), 'Breeding values put in the draft.');
+  location.hash = '#plan';
+};
+
+// engram / XP events
+$('bEngAdd').onclick = () => { const L = engramLines(); setDraft(iniMerge(draft, {remove:['EngramEntryAutoUnlocks','bAutoUnlockAllEngrams'], lines:L}), `Added ${L.length} per-level engram unlocks (no boss Tek).`); $('engInfo').textContent = L.length + ' lines in the draft'; };
+$('bEngRemove').onclick = () => { setDraft(iniMerge(draft, {remove:['EngramEntryAutoUnlocks']}), 'Engram unlock lines removed from the draft.'); $('engInfo').textContent = ''; };
+$('bKillXP').onclick = () => { const v = num($('killXP').value); setDraft(v == null ? iniMerge(draft, {remove:['KillXPMultiplier']}) : iniMerge(draft, {set:{KillXPMultiplier:nf(v)}}), v == null ? 'KillXPMultiplier removed from the draft (vanilla).' : 'KillXPMultiplier set in the draft. It affects XP from every kill.'); };
+
+// loot events
+$('mapSel').onchange = () => { loot.map = $('mapSel').value || null; loot.confirmed = false; renderMapDetect(); saveLoot(); renderStatus(); };
+$('bMapConfirm').onclick = () => { if (!$('mapSel').value){ say('lootMsg','Pick your map first.', true); return; } loot.map = $('mapSel').value; loot.confirmed = true; say('lootMsg', MAPS[loot.map].note || ''); renderMapDetect(); saveLoot(); renderStatus(); };
+$('bLootTemplates').onclick = () => { for (const [label, id, tier] of MAPS[loot.map].ids) if (!loot.crates[id]) loot.crates[id] = starter(tier, /ringed/.test(label)); renderCrates(); saveLoot(); say('lootMsg','Starter tables added to every crate that had none. They are starting points; adjust items and quality to taste.'); };
+$('bLootApply').onclick = () => {
+  const ids = MAPS[loot.map].ids.map(x => x[1]);
+  const lines = [], removeIds = [];
+  for (const id of ids){ const c = loot.crates[id]; if (c?.on && c.sets.some(s => s.entries.length)) lines.push(crateLine(id, c)); else removeIds.push(['ConfigOverrideSupplyCrateItems', id]); }
+  const set = lines.length ? {SupplyCrateLootQualityMultiplier:'1.0'} : {};
+  setDraft(iniMerge(draft, {lines, removeIds, set}), `${lines.length} custom crate tables in the draft${lines.length ? '; SupplyCrateLootQualityMultiplier set to 1.0 so quality isn\'t doubled' : ''}.`);
+};
+$('crates').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const id = b.closest('.crate').dataset.id, c = loot.crates[id], si = +b.closest('.set')?.dataset.si, ei = +b.closest('tr')?.dataset.ei;
+  const act = b.dataset.act;
+  if (act === 'new') loot.crates[id] = starter(+b.dataset.tier, b.dataset.ring === '1');
+  if (act === 'del') delete loot.crates[id];
+  if (act === 'addS') c.sets.push({name:'Set ' + (c.sets.length + 1), min:1, max:1, w:1, entries:[]});
+  if (act === 'rmS') c.sets.splice(si, 1);
+  if (act === 'addE') c.sets[si].entries.push({name:'', cls:'', w:1, qMin:1, qMax:1, quMin:1, quMax:3, bp:10});
+  if (act === 'rmE') c.sets[si].entries.splice(ei, 1);
+  const open = id; renderCrates(); saveLoot();
+  const el = document.querySelector(`.crate[data-id="${CSS.escape(open)}"]`); if (el) el.open = true;
+});
+$('crates').addEventListener('change', e => {
+  const t = e.target, crate = t.closest('.crate'); if (!crate) return;
+  const c = loot.crates[crate.dataset.id]; if (!c) return;
+  if (t.dataset.f) c[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value;
+  const si = +t.closest('.set')?.dataset.si;
+  if (t.dataset.s) c.sets[si][t.dataset.s] = t.value;
+  if (t.dataset.e){
+    const en = c.sets[si].entries[+t.closest('tr').dataset.ei];
+    if (t.dataset.e === 'name'){ const it = ITEM_BY_NAME.get(t.value.trim().toLowerCase()); if (it){ en.name = it.name; en.cls = it.cls; t.setCustomValidity(''); } else { t.setCustomValidity('Pick an item from the list'); t.reportValidity(); return; } }
+    else en[t.dataset.e] = t.value;
+  }
+  saveLoot(); $('lootInfo').textContent = Object.values(loot.crates).filter(x => x.on).length + ' custom crates';
+});
+
+// panel events
+$('find').oninput = renderAll;
+$('setList').oninput = e => { const id = e.target.dataset.id; if (!id) return; const orig = flat().find(s => s.cat + '|' + s.key === id)?.val; if (e.target.value === orig) delete edits[id]; else edits[id] = e.target.value; e.target.closest('.set2').classList.toggle('dirty', id in edits); const n = Object.keys(edits).length; $('bSaveAll').disabled = !n; $('bSaveAll').textContent = n ? `Save ${n} and verify` : 'Save and verify'; };
+$('bSaveAll').onclick = async () => {
+  const ch = Object.entries(edits).map(([id, val]) => { const [cat, ...k] = id.split('|'); return {cat, key:k.join('|'), val}; });
+  $('bSaveAll').disabled = true;
+  const res = await saveSettingsVerified(ch); edits = {}; renderAll();
+  const bad = res.filter(([, r]) => r !== 'confirmed');
+  say('allMsg', bad.length ? 'Not all confirmed: ' + bad.map(([c, r]) => `${c.key} ${r}`).join('; ') : `All ${res.length} settings saved and confirmed by re-reading. The server has not been restarted.`, bad.length ? true : 'okm');
+};
+
+// server controls
+let armed = {};
+function twoPress(btn, label, fn){ return async () => { if (Date.now() - (armed[btn] || 0) > 5000){ armed[btn] = Date.now(); $(btn).textContent = 'Press again to confirm'; setTimeout(() => $(btn).textContent = label, 5000); return; } armed[btn] = 0; $(btn).textContent = label; await fn(); }; }
+$('bRestart').onclick = twoPress('bRestart', 'Restart server', async () => { try { await api('POST', `/services/${svcId}/gameservers/restart`, {message:'Restarted from ARK Server Control'}); setStatus('busy','Restarting'); say('restartMsg','Restart requested. Nitrado takes a few minutes; the status above updates when you press Refresh.'); } catch (e){ say('restartMsg', 'Restart failed: ' + e.message, true); } });
+$('bStop').onclick = twoPress('bStop', 'Stop', async () => { try { await api('POST', `/services/${svcId}/gameservers/stop`, {message:'Stopped from ARK Server Control'}); setStatus('busy','Stopping'); } catch (e){ say('restartMsg', e.message, true); } });
+$('bRefresh').onclick = () => load().catch(e => say('restartMsg', e.message, true));
+$('bForget').onclick = async () => { try { await desk.shell.trashItem(DIR + '/auth.txt'); } catch {} gs = null; svcId = null; cfg = {}; showConn(false); $('setup').hidden = false; setStatus('', 'Not connected'); };
+
+route();
+boot().catch(e => { setStatus('off','Error'); $('setup').hidden = false; say('setupMsg', e.message, true); });
+}
+</script>
+</body>
+</html>

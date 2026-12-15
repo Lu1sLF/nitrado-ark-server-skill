@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARK Server Control</title>
+<meta name="claude:search" content="A simple helper for ARK: Survival Evolved servers on Nitrado. Paste your Game.ini, type what you want in plain English, and get back the finished file to copy into Nitrado, with a clear list of what was put in and what was not, and why. Dark jungle theme.">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0e1f18;--panel:#152b22;--line:#244236;--ink:#e8f1ea;--dim:#9db5a8;--acc:#3fe0c5;--ok:#5ee68f;--bad:#ff7b7b;--warn:#ffb347}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}
+h1,h2{font-family:Rajdhani,Inter,sans-serif;line-height:1.05;margin:0}
+.wrap{max-width:900px;margin:0 auto;padding:24px 18px 60px}
+header{background:linear-gradient(160deg,#16392b,#0e1f18 70%);border-bottom:1px solid var(--line)}
+header h1{font-size:clamp(32px,5vw,46px)}header p{color:var(--dim);margin:6px 0 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin-top:18px}
+.card h2{font-size:26px;margin-bottom:8px}
+textarea{width:100%;font:13px/1.5 ui-monospace,Consolas,monospace;background:#0b1913;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;resize:vertical}
+textarea.ask{font:16px/1.5 Inter,system-ui,sans-serif}
+button{min-height:46px;padding:0 20px;border-radius:10px;border:1px solid var(--line);background:#0b1913;color:var(--ink);font:600 16px Inter,sans-serif;cursor:pointer}
+button.go{background:var(--acc);color:#05231c;border-color:var(--acc)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.muted{color:var(--dim)}.small{font-size:14px}[hidden]{display:none!important}
+.msg{margin-top:12px;padding:11px 14px;border-radius:10px;background:#0b1913;border:1px solid var(--line)}.msg.err{border-color:var(--bad);color:#ffd0d0}.msg.warn{border-color:var(--warn)}
+ul.res{list-style:none;padding:0;margin:8px 0 0}ul.res li{padding:10px 0;border-top:1px solid var(--line)}
+ul.res b{display:block}ul.res code{font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+.yes b::before{content:"✓ ";color:var(--ok)}.no b::before{content:"✗ ";color:var(--bad)}.panel b::before{content:"→ ";color:var(--warn)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>ARK Server Control</h1><p>Paste your Game.ini, say what you want, copy the result back into Nitrado.</p></div></header>
+<main class="wrap">
+
+<section class="card">
+  <h2>1. Your current Game.ini</h2>
+  <p class="small muted">In Nitrado: turn on <b>Expert mode</b> → <b>Config files</b> → choose <b>Game.ini</b> in the dropdown → select all → copy → paste here. Leave it empty to start a new file.</p>
+  <textarea id="cur" rows="8" spellcheck="false" placeholder="[/script/shootergame.shootergamemode]&#10;..."></textarea>
+  <div id="curMsg"></div>
+</section>
+
+<section class="card">
+  <h2>2. What do you want?</h2>
+  <textarea id="ask" class="ask" rows="5" placeholder="e.g. babies grow 100x faster with 100% imprint from one cuddle, engrams unlock as I level but no boss tek, prime meat stacks to 100, better red drops"></textarea>
+  <div class="row"><button class="go" id="go">Make the changes</button><span class="small muted" id="state"></span></div>
+  <div id="err"></div>
+</section>
+
+<section class="card" id="out" hidden>
+  <h2>3. What happened</h2>
+  <div id="summary"></div>
+  <ul class="res" id="list"></ul>
+  <h2 style="margin-top:22px">4. Your new Game.ini</h2>
+  <p class="small muted">Copy it, paste it over everything in Nitrado's Game.ini, press Save, then restart the server. Nothing is changed on your server until you do that.</p>
+  <div class="row"><button class="go" id="copy">Copy the whole file</button><span class="small" id="copied"></span></div>
+  <textarea id="result" rows="14" spellcheck="false" style="margin-top:12px" readonly></textarea>
+</section>
+</main>
+
+<script type="module">
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SEC = '[/script/shootergame.shootergamemode]';
+
+// ARK wiki data for Survival Evolved
+const ENGRAMS = '__ENGRAMS__'.split(',').map(s => { const [k, l] = s.split(':'); return {cls:`EngramEntry_${k}_C`, lvl:+l, tek:/^Tek|JumpPad/.test(k)}; });
+const ITEMS = []; '__ITEMS__'.split('\n').forEach(line => { const [cat, rest] = line.split('::'); rest.split(';').forEach(p => { const [name, k] = p.split('='); ITEMS.push({cat, name, cls:k.replace(/^~/, 'PrimalItem') + '_C'}); }); });
+const KNOWN_ITEMS = new Set(ITEMS.map(i => i.cls.toLowerCase()));
+const DINOS = '__BREEDING__'.split(';').map(s => { const [name, kind, inc, mat] = s.split('|'); return {name, mat:+mat}; });
+const CRATES = `White SupplyCrate_Level03_C, White ringed SupplyCrate_Level03_Double_C, Green SupplyCrate_Level15_C, Green ringed SupplyCrate_Level15_Double_C, Blue SupplyCrate_Level25_C, Blue ringed SupplyCrate_Level25_Double_C, Purple SupplyCrate_Level35_C, Purple ringed SupplyCrate_Level35_Double_C, Yellow SupplyCrate_Level45_C, Yellow ringed SupplyCrate_Level45_Double_C, Red SupplyCrate_Level60_C, Red ringed SupplyCrate_Level60_Double_C, Caves SupplyCrate_Cave_QualityTier1_C..Tier4_C, Swamp/Ice/Underwater caves SupplyCrate_SwampCaveTier1_C..3, SupplyCrate_IceCaveTier1_C..3, SupplyCrate_UnderwaterCaveTier1_C..3, Deep sea SupplyCrate_OceanInstant_C and SupplyCrate_OceanInstant_High_C. Valguero purple/yellow/red use Val_ prefix (Val_SupplyCrate_Level35_C). Lost Island yellow/red: SupplyCrate_Level45_LostIsland_C, SupplyCrate_Level60_LostIsland_C (+ _Double before _C as SupplyCrate_Level45_LostIsland_Double_C). Fjordur green..red use Fjo_ prefix. Scorched Earth: SupplyCrate_Level03/15/30/45/55/70_ScorchedEarth_C (ringed: _Double_ScorchedEarth_C), caves SupplyCrate_Cave_QualityTier1..3_ScorchedEarth_C. Aberration: SupplyCrate_Cave_Aberration_Level10/25/35/50/65/80_C (+_Double_C).`;
+const ASA_ONLY = ['explorernotexpmultiplier','alphakillxpmultiplier','bosskillxpmultiplier','wildkillxpmultiplier','cavekillxpmultiplier','tamedkillxpmultiplier','unclaimedkillxpmultiplier'];
+
+// ---------- ini tools ----------
+const keyOf = l => (l.split('=')[0] || '').trim();
+const idOf = l => (l.match(/(SupplyCrateClassString|ItemClassString|EngramClassName|DinoNameTag|DinoClassString|NPCClassString)\s*=\s*"?([^",)\s]+)/i) || [])[2]?.toLowerCase();
+function section(text){
+  const L = (text || '').replace(/\r\n/g,'\n').split('\n'), s = L.findIndex(l => l.trim().toLowerCase() === SEC);
+  if (s < 0) return []; let e = s + 1; while (e < L.length && !/^\s*\[/.test(L[e])) e++;
+  return L.slice(s + 1, e).map(l => l.trim()).filter(Boolean);
+}
+const getVal = (t, k) => section(t).filter(l => keyOf(l).toLowerCase() === k.toLowerCase()).map(l => l.slice(l.indexOf('=') + 1)).at(-1) ?? null;
+function merge(text, {set = {}, lines = [], remove = []}){
+  const crlf = /\r\n/.test(text || ''), L = (text || '').replace(/\r\n/g,'\n').split('\n');
+  let s = L.findIndex(l => l.trim().toLowerCase() === SEC);
+  if (s < 0){ while (L.length && L[L.length-1].trim() === '') L.pop(); if (L.length) L.push(''); L.push(SEC); s = L.length - 1; }
+  let e = s + 1; while (e < L.length && !/^\s*\[/.test(L[e])) e++;
+  const k = l => keyOf(l).toLowerCase(), rm = remove.map(x => x.toLowerCase());
+  let body = L.slice(s + 1, e).filter(l => l.trim() !== '' && !rm.includes(k(l)));
+  for (const [key, v] of Object.entries(set)){ body = body.filter(l => k(l) !== key.toLowerCase()); body.push(`${key}=${v}`); }
+  for (const line of lines){ const kk = k(line), id = idOf(line); body = body.filter(l => !(k(l) === kk && (id ? idOf(l) === id : l.trim() === line.trim()))); body.push(line.trim()); }
+  return [...L.slice(0, s + 1), ...body, ...(e < L.length ? ['', ...L.slice(e)] : [''])].join(crlf ? '\r\n' : '\n');
+}
+function balanced(l){ let d = 0, q = false; for (const c of l){ if (c === '"') q = !q; else if (!q){ if (c === '(') d++; else if (c === ')' && --d < 0) return false; } } return d === 0 && !q; }
+// One care = 100% imprint, care due before grown up (wiki: 100% / floor(maturation / care interval))
+function imprintCheck(t){
+  const n = x => { const v = parseFloat(getVal(t, x)); return isFinite(v) ? v : 1; };
+  const mature = n('BabyMatureSpeedMultiplier'), cuddle = n('BabyCuddleIntervalMultiplier'), amt = n('BabyImprintAmountMultiplier'), interval = 28800 * cuddle;
+  return DINOS.filter(d => { const cares = Math.floor(d.mat / mature / interval); return cares < 1 || amt / cares < 1; }).map(d => d.name);
+}
+
+// ---------- remember the last paste ----------
+try { $('cur').value = localStorage.getItem('ark-cur') || ''; } catch {}
+$('cur').oninput = () => { try { localStorage.setItem('ark-cur', $('cur').value); } catch {} checkPaste(); };
+function checkPaste(){
+  const t = $('cur').value;
+  $('curMsg').innerHTML = /\[ServerSettings\]/i.test(t) && !/shootergame\.shootergamemode/i.test(t)
+    ? '<div class="msg warn">This looks like <b>GameUserSettings.ini</b>, not Game.ini. In Nitrado, switch the dropdown to <b>Game.ini</b> and copy that one instead.</div>' : '';
+}
+checkPaste();
+
+let sample = null;
+claude.use('sample').then(s => { sample = s; if (!s) { $('go').disabled = true; $('err').innerHTML = '<div class="msg err">This needs Claude to work out the settings, and it isn\'t available here. Open the app from claude.ai.</div>'; } });
+
+$('go').onclick = async () => {
+  const cur = $('cur').value, ask = $('ask').value.trim();
+  if (!ask) { $('ask').focus(); return; }
+  if (!sample) return;
+  $('go').disabled = true; $('state').textContent = 'Working it out…'; $('err').innerHTML = ''; $('out').hidden = true;
+  const prompt = `You edit Game.ini for an ARK: Survival Evolved server hosted on Nitrado (Xbox / Windows 10 version). Only use ARK: Survival Evolved options. Never use Survival Ascended-only options (for example ExplorerNoteXPMultiplier, AlphaKillXPMultiplier, BossKillXPMultiplier): put those requests in notDone and say they don't exist in Survival Evolved.
+
+Current [/script/shootergame.shootergamemode] lines:
+"""
+${section(cur).filter(l => !/^EngramEntryAutoUnlocks/i.test(l)).join('\n').slice(0, 20000) || '(empty)'}
+"""
+
+The owner asks: "${ask}"
+
+Rules:
+- Change only what is asked. Keep every other line. Don't touch health, damage or food settings unless asked.
+- Game.ini options go in "set" (single value) or "lines" (repeatable lines such as ConfigOverrideItemMaxQuantity or ConfigOverrideSupplyCrateItems, each one full line, no spaces outside quotes).
+- Options that live in GameUserSettings.ini or Nitrado's General settings page (XPMultiplier, TamingSpeedMultiplier, HarvestAmountMultiplier, ItemStackSizeMultiplier, DifficultyOffset, ServerPVE, day/night speed, etc.) go in "panel" for the owner to change in Nitrado's General settings, not in Game.ini.
+- To make engrams unlock as players level, set "engrams" to "levels" (or "levels_and_level_tek" if they want level-based Tek items too). The app adds the lines itself and removes bAutoUnlockAllEngrams. Boss Tek is never auto-unlocked. Use "remove" to take the unlock lines out.
+- Imprinting: per care = BabyImprintAmountMultiplier / floor(grow-up time / (8h x BabyCuddleIntervalMultiplier)); grow-up time is divided by BabyMatureSpeedMultiplier.
+- Supply drops: use ConfigOverrideSupplyCrateItems with real crate IDs: ${CRATES} Syntax: ConfigOverrideSupplyCrateItems=(SupplyCrateClassString="ID",MinItemSets=1,MaxItemSets=3,NumItemSetsPower=1.0,bSetsRandomWithoutReplacement=true,ItemSets=((SetName="Gear",MinNumItems=1,MaxNumItems=2,NumItemsPower=1.0,SetWeight=1.0,bItemsRandomWithoutReplacement=true,ItemEntries=((EntryWeight=1.0,ItemClassStrings=("CLASS_C"),ItemsWeights=(1.0),MinQuantity=1.0,MaxQuantity=1.0,MinQuality=1.0,MaxQuality=3.0,bForceBlueprint=false,ChanceToBeBlueprintOverride=0.2))))). Use only item classes from this list: ${ITEMS.map(i => i.name + '=' + i.cls).join('; ')}. If you add custom crate tables, also set SupplyCrateLootQualityMultiplier=1.0 so quality isn't multiplied twice. If the map is unknown, assume The Island and say so in a note.
+- Anything that can't be done in Survival Evolved goes in notDone with a short plain reason.
+
+Reply as JSON only:
+{"set":{"Key":"value"},"lines":["..."],"remove":["Key"],"engrams":"levels|levels_and_level_tek|remove|none",
+ "done":[{"what":"plain words","how":"Key=value or short description"}],
+ "panel":[{"what":"plain words","setting":"Key","value":"value"}],
+ "notDone":[{"what":"plain words","why":"short reason"}]}`;
+  try {
+    const r = await sample.json(prompt, {modelTier:'complex'});
+    let set = {}, lines = [], notDone = [...(r?.notDone || [])];
+    for (const [k, v] of Object.entries(r?.set || {})){ if (ASA_ONLY.includes(k.toLowerCase())) notDone.push({what:k, why:'Survival Ascended only; not in Survival Evolved.'}); else set[k] = String(v); }
+    for (const l of (r?.lines || []).map(String)){
+      const k = keyOf(l);
+      if (!l.includes('=') || !balanced(l)) { notDone.push({what:k || 'A line', why:'Came out malformed, so it was left out.'}); continue; }
+      const bad = [...l.matchAll(/"(PrimalItem[^"]+)"/g)].map(m => m[1]).filter(c => !KNOWN_ITEMS.has(c.toLowerCase()));
+      if (bad.length) { notDone.push({what:k, why:'Unknown item name ' + bad.join(', ') + ', so the line was left out.'}); continue; }
+      lines.push(l.replace(/\s+(?=(?:[^"]*"[^"]*")*[^"]*$)/g, ''));
+    }
+    const remove = (r?.remove || []).map(String);
+    let out = merge(cur, {set, lines, remove});
+    const done = [...(r?.done || [])];
+    if (r?.engrams === 'levels' || r?.engrams === 'levels_and_level_tek'){
+      const E = ENGRAMS.filter(e => !e.tek || r.engrams === 'levels_and_level_tek').map(e => `EngramEntryAutoUnlocks=(EngramClassName="${e.cls}",LevelToAutoUnlock=${e.lvl})`);
+      out = merge(out, {remove:['EngramEntryAutoUnlocks','bAutoUnlockAllEngrams'], lines:E});
+      done.push({what:`Engrams unlock as you level (${E.length} engrams, no boss Tek)`, how:'EngramEntryAutoUnlocks lines'});
+    } else if (r?.engrams === 'remove') out = merge(out, {remove:['EngramEntryAutoUnlocks']});
+    if (section(out).some(l => /^ConfigOverrideSupplyCrateItems=/i.test(l)) && parseFloat(getVal(out, 'SupplyCrateLootQualityMultiplier') ?? '1') !== 1){
+      out = merge(out, {set:{SupplyCrateLootQualityMultiplier:'1.0'}});
+      done.push({what:'Loot quality not doubled', how:'SupplyCrateLootQualityMultiplier=1.0 because custom crate tables are in'});
+    }
+    // Only report what is really in the finished file
+    const S = section(out).join('\n');
+    const confirmed = [], missing = [];
+    for (const d of done){
+      const keys = [...String(d.how || '').matchAll(/([A-Za-z_]+(?:\[\d+\])?)\s*=/g)].map(m => m[1]).filter(k => /^[A-Za-z]/.test(k));
+      const inFile = !keys.length || keys.some(k => new RegExp('^' + k.replace(/[[\]]/g, '\\$&') + '=', 'mi').test(S));
+      (inFile ? confirmed : missing).push(d);
+    }
+    for (const m of missing) notDone.push({what:m.what, why:'Planned, but it isn\'t in the finished file, so it wasn\'t done.'});
+    const fails = imprintCheck(out);
+    const touchesBreeding = /BabyMatureSpeed|BabyCuddle|BabyImprintAmount/i.test(JSON.stringify(set));
+    if (touchesBreeding && fails.length) notDone.push({what:'100% imprint from one care for every creature', why:`Not with these numbers: ${fails.slice(0, 8).join(', ')}${fails.length > 8 ? '…' : ''} would need more than one care or grow up first.`});
+    else if (touchesBreeding) confirmed.push({what:'Checked: one care gives 100% imprint for all ' + DINOS.length + ' creatures, before they grow up', how:'Worked out from Survival Evolved grow-up times'});
+
+    $('list').innerHTML =
+      confirmed.map(d => `<li class="yes"><b>${esc(d.what)}</b><code>${esc(d.how)}</code></li>`).join('') +
+      (r?.panel || []).map(p => `<li class="panel"><b>${esc(p.what)}: change this yourself in Nitrado's General settings</b><code>${esc(p.setting)} = ${esc(p.value)}</code></li>`).join('') +
+      notDone.map(n => `<li class="no"><b>Not put in: ${esc(n.what)}</b><span class="small muted">${esc(n.why)}</span></li>`).join('');
+    $('summary').innerHTML = `<p>${confirmed.length} put in the file${(r?.panel || []).length ? `, ${r.panel.length} to change in Nitrado's settings` : ''}${notDone.length ? `, ${notDone.length} not put in` : ''}.</p>`;
+    $('result').value = out; $('copied').textContent = ''; $('out').hidden = false;
+    $('out').scrollIntoView({behavior:'smooth'});
+  } catch (e){
+    $('err').innerHTML = `<div class="msg err">${esc(e?.code === 'not_granted' ? 'Claude access wasn\'t allowed. Allow it and try again.' : e?.code === 'rate_limited' ? 'Too many tries. Wait a minute and try again.' : 'Something went wrong: ' + (e?.message || e))}</div>`;
+  } finally { $('go').disabled = false; $('state').textContent = ''; }
+};
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('result').value); $('copied').textContent = 'Copied. Paste it over everything in Nitrado\'s Game.ini and press Save.'; } catch { $('result').select(); $('copied').textContent = 'Press Ctrl+C to copy.'; } };
+}
+</script>
+</body>
+</html>
