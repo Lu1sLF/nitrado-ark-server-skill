@@ -496,9 +496,10 @@ function validate(text){
 // ---------- draft ----------
 function setDraft(t, why){
   draft = t; $('draft').value = t;
-  const v = validate(t);
+  const v = t.trim() ? validate(t) : [['o', 'Waiting for a Game.ini: load it from the server or paste it.']];
   $('valList').innerHTML = v.map(([k, m]) => `<li class="${k}">${k === 'e' ? 'Error: ' : k === 'w' ? 'Check: ' : ''}${esc(m)}</li>`).join('');
-  $('valInfo').textContent = v.filter(x => x[0] === 'e').length + ' errors, ' + v.filter(x => x[0] === 'w').length + ' warnings';
+  const ne = v.filter(x => x[0] === 'e').length, nw = v.filter(x => x[0] === 'w').length;
+  $('valInfo').textContent = !t.trim() ? 'Waiting for a file.' : `${ne} error${ne === 1 ? '' : 's'}, ${nw} warning${nw === 1 ? '' : 's'}` + (ne ? ': see the list under the preview.' : '');
   $('diffBox').innerHTML = diffHtml(base ?? '', t);
   $('bSaveSrv').disabled = !ini.path || v.some(x => x[0] === 'e');
   if (why) say('planMsg', why, 'okm');
