@@ -16,5 +16,5 @@ open(p+'src.html','w').write(s)
 for tok,f in [("'__ENGRAMS__'",'engrams'),("'__ITEMS__'",'items'),("'__BREEDING__'",'breeding')]:
     assert tok in s, tok
     s=s.replace(tok,json.dumps(open(p+'data/'+f+'.txt').read().strip()).replace('<','\\u003c'))
-open(p+'index.html','w').write(s)
+open(p+'../index.html','w').write(s)
 print('built', len(s))
