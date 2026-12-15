@@ -48,11 +48,17 @@ When Claude's done, it tells you what changed (old → new) and confirms the ser
 
 ## Desktop app (optional)
 
-`app/index.html` is **ARK Server Control**, a desktop app that runs as a Claude artifact. You type what you want in plain English, preview the exact setting changes, then apply them and restart the server in one click. It also has Start/Stop/Restart buttons, a searchable list of every setting, and a **Game.ini** editor for advanced options like engram unlocks, stack sizes, supply drops and imprinting. Game.ini changes show a line-by-line diff first, and the old file is backed up to `~/.ark-server-control/backups/` before every save. Turn on **Expert mode** in Nitrado's panel so your Game.ini edits are kept.
+`app/index.html` is **ARK Server Control**, a desktop app that runs as a Claude artifact (install it from the Claude desktop app with **Install as app**). It is built for **ARK: Survival Evolved**, including Nitrado Xbox servers.
 
-- Install it from the Claude desktop app (**Install as app**). It needs "full access" so it can reach Nitrado from your computer.
-- Connect it with a Nitrado **long-life token** (create one with the *service* scope in the Developer Portal on nitrado.net). The token stays on your computer in `~/.ark-server-control/`.
-- It uses Nitrado's official API (`api.nitrado.net`), so Chrome doesn't need to be open.
+- **Plan and preview:** load Game.ini from the server, or paste it if Nitrado's file API can't reach it. Every change goes into one draft with a full preview, a diff, validation, and a status for each setting: Confirmed, Pending, Unsupported or Manual.
+- **Breeding:** incubation, grow-up time, mating cooldown and imprint per care for 120+ creatures, using Survival Evolved times from the ARK wiki, with a check that one care gives 100% imprint before the baby grows up.
+- **Engrams:** per-level `EngramEntryAutoUnlocks` for every non-boss engram, with no boss Tek.
+- **Supply drops:** a loot editor that writes real `ConfigOverrideSupplyCrateItems` tables for white through red crates, ringed crates, caves and deep-sea crates on the map it detects. It keeps `SupplyCrateLootQualityMultiplier` at 1.0 so quality isn't doubled.
+- **Safety:** it backs up the server file and the draft before saving, re-reads the file to verify the save, and never restarts the server unless you press Restart and confirm.
+
+Connect it with a Nitrado **long-life token** that has only the *service* scope (create one at server.nitrado.net/usa/developer/tokens). The token stays on your computer in `~/.ark-server-control/`. Turn on **Expert mode** in Nitrado so your Game.ini edits are kept.
+
+To rebuild the app from source, run `python3 app/src/build.py`. Engram, item, crate and breeding data come from the ARK wiki (CC BY-NC-SA).
 
 ## Notes
 
