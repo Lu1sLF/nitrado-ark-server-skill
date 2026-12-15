@@ -48,7 +48,7 @@ When Claude's done, it tells you what changed (old → new) and confirms the ser
 
 ## Desktop app (optional)
 
-`app/index.html` is **ARK Server Control**, a desktop app that runs as a Claude artifact. You type what you want in plain English, preview the exact setting changes, then apply them and restart the server in one click. It also has Start/Stop/Restart buttons and a searchable list of every setting.
+`app/index.html` is **ARK Server Control**, a desktop app that runs as a Claude artifact. You type what you want in plain English, preview the exact setting changes, then apply them and restart the server in one click. It also has Start/Stop/Restart buttons, a searchable list of every setting, and a **Game.ini** editor for advanced options like engram unlocks, stack sizes, supply drops and imprinting. Game.ini changes show a line-by-line diff first, and the old file is backed up to `~/.ark-server-control/backups/` before every save. Turn on **Expert mode** in Nitrado's panel so your Game.ini edits are kept.
 
 - Install it from the Claude desktop app (**Install as app**). It needs "full access" so it can reach Nitrado from your computer.
 - Connect it with a Nitrado **long-life token** (create one with the *service* scope in the Developer Portal on nitrado.net). The token stays on your computer in `~/.ark-server-control/`.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ARK Server Control</title>
-<meta name="claude:search" content="A desktop app for running an ARK: Survival Evolved or Ascended server hosted on Nitrado. Type what you want in plain English, like faster taming or PvE, preview the exact setting changes, then apply them and restart the server in one click. Also has start, stop and restart buttons and a searchable list of every server setting. A server manager or control panel in a dark jungle theme.">
+<meta name="claude:search" content="A desktop app for running an ARK: Survival Evolved or Ascended server hosted on Nitrado. Type what you want in plain English, like faster taming or PvE, preview the exact setting changes, then apply them and restart the server in one click. It can also edit the server's Game.ini for advanced options like engram unlocks, stack sizes, supply drops and imprinting, showing a line-by-line diff and backing up the old file first. Also has start, stop and restart buttons and a searchable list of every server setting. A server manager or control panel in a dark jungle theme.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -108,6 +108,7 @@ ol.steps{padding-left:20px}ol.steps li{margin:6px 0}
   <div class="row"><button class="go" id="bAsk">Preview changes</button><span class="muted small" id="askState"></span></div>
   <div id="preview" hidden>
     <div id="chgList" style="margin-top:16px"></div>
+    <div id="iniDiff"></div>
     <p class="muted small" id="note"></p>
     <div class="row"><button class="go" id="bApply">Apply and restart</button><button id="bCancel">Cancel</button></div>
   </div>
@@ -131,6 +132,25 @@ ol.steps{padding-left:20px}ol.steps li{margin:6px 0}
   <div id="allMsg"></div>
 </section>
 
+<style>
+#iniText{min-height:340px;font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto;resize:vertical}
+.diff{margin-top:14px;border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:320px;font:13px/1.5 ui-monospace,Consolas,monospace}
+.diff div{padding:2px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.diff .add{background:#123d31;color:#bff5e8}.diff .del{background:#3d1717;color:#ffd0d0;text-decoration:line-through}
+.diff h3{margin:0;padding:8px 12px;font:600 14px Inter,sans-serif;background:#0b1913;border-bottom:1px solid var(--line)}
+</style>
+<section class="card" id="iniCard" hidden>
+  <h2>Game.ini</h2>
+  <p class="muted small">The server's advanced config file: engram unlocks, stack sizes, supply drops, imprinting and more. A backup of the old file is saved on this PC before every change, in <code>.ark-server-control/backups</code>.</p>
+  <div class="row" style="margin-top:6px">
+    <input id="iniPath" placeholder="Path to Game.ini on the server" style="flex:1 1 320px" aria-label="Game.ini path">
+    <button id="bIniLoad">Load</button>
+  </div>
+  <textarea id="iniText" spellcheck="false" aria-label="Game.ini contents" style="margin-top:12px" placeholder="Press Load to read the file from your server"></textarea>
+  <div class="row"><button class="go" id="bIniSave" disabled>Save and restart</button><span class="muted small" id="iniState"></span></div>
+  <div id="iniMsg"></div>
+</section>
+
 <p class="muted small" id="foot" hidden style="margin-top:28px">Connected with a token stored on this computer. <button id="bForget" style="min-height:32px;font-size:13px;padding:0 10px">Disconnect</button></p>
 </main>
 
@@ -140,7 +160,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const API = 'https://api.nitrado.net';
 const DIR = '~/.ark-server-control';
-let desk, sample, home, svcId, gs = null, edits = {}, plan = [];
+let desk, sample, home, svcId, gs = null, edits = {}, plan = [], cfg = {};
+let ini = {path:null, text:null}, iniPlan = null; // iniPlan: {old, next}
+const SEC = '[/script/shootergame.shootergamemode]';
 
 const PRESETS = ['2x everything for a casual weekend','Taming 5x, XP 3x','Turn on PvE','Babies grow up 10x faster','Shorter nights','Show players on the map'];
 
@@ -156,25 +178,81 @@ function drawIcon(){
 const iconUrl = drawIcon();
 
 function say(el, text, err){ $(el).innerHTML = text ? `<div class="msg${err?' err':''}">${esc(text)}</div>` : ''; }
-function show(...ids){ ['gate','setup','pick','askCard','allCard','ctl','foot'].forEach(i => $(i).hidden = !ids.includes(i)); }
+function show(...ids){ ['gate','setup','pick','askCard','allCard','iniCard','ctl','foot'].forEach(i => $(i).hidden = !ids.includes(i)); }
 function setStatus(kind, text){ const p = $('status'); p.className = 'pill ' + kind; p.lastElementChild.textContent = text; }
 
 // Nitrado API through curl, so the request leaves from this computer
-function api(method, path, params){
-  const q = params ? '?' + new URLSearchParams(Object.entries(params).filter(([,v]) => v != null)) : '';
+function run(args){
   return new Promise((res, rej) => {
     let out = '', errTxt = '';
-    const p = desk.childProcess.spawn('curl', ['-s','-S','-X',method,'-H','@'+home+'/.ark-server-control/auth.txt','-H','Accept: application/json', API+path+q]);
+    const p = desk.childProcess.spawn('curl', args);
     p.stdout.on('data', d => out += d);
     p.stderr.on('data', d => errTxt += d);
     p.on('error', e => rej(new Error('Could not run curl: ' + e.message)));
-    p.on('close', code => {
-      if (code !== 0) return rej(new Error('Network error: ' + (errTxt.trim() || 'curl exited ' + code)));
-      let j; try { j = JSON.parse(out); } catch { return rej(new Error('Nitrado sent an unexpected reply.')); }
-      if (j.status !== 'success') return rej(new Error(j.message || 'Nitrado refused the request.'));
-      res(j.data);
-    });
+    p.on('close', code => code === 0 ? res(out) : rej(new Error('Network error: ' + (errTxt.trim() || 'curl exited ' + code))));
   });
+}
+async function api(method, path, params){
+  const q = params ? '?' + new URLSearchParams(Object.entries(params).filter(([,v]) => v != null)) : '';
+  const out = await run(['-s','-S','-X',method,'-H','@'+home+'/.ark-server-control/auth.txt','-H','Accept: application/json', API+path+q]);
+  let j; try { j = JSON.parse(out); } catch { throw new Error('Nitrado sent an unexpected reply.'); }
+  if (j.status !== 'success') throw new Error(j.message || 'Nitrado refused the request.');
+  return j.data;
+}
+
+// --- Game.ini on the server ---
+const fsPath = p => `/services/${svcId}/gameservers/file_server/${p}`;
+async function fileExists(path){ try { await api('GET', fsPath('size'), {file:path}); return true; } catch { return false; } }
+async function iniLocate(){
+  if (ini.path) return ini.path;
+  if (cfg.iniPath && await fileExists(cfg.iniPath)) return ini.path = cfg.iniPath;
+  const g = gs.game || 'arkxb', u = gs.username, base = gs.game_specific?.path;
+  const tails = ['ShooterGame/Saved/Config/WindowsServer/Game.ini','ShooterGame/Saved/Config/LinuxServer/Game.ini'];
+  const roots = [base, u && `/games/${u}/ftproot/${g}/`, u && `/games/${u}/noftp/${g}/`].filter(Boolean).map(r => r.endsWith('/') ? r : r + '/');
+  for (const r of roots) for (const t of tails) if (await fileExists(r + t)) { ini.path = r + t; cfg.iniPath = ini.path; await saveCfg(); return ini.path; }
+  throw new Error('Couldn\'t find Game.ini on the server. Make sure Expert mode is on in Nitrado\'s panel, start the server once, then paste the file\'s path in the Game.ini section.');
+}
+async function iniRead(){
+  const path = await iniLocate();
+  const d = await api('GET', fsPath('download'), {file:path});
+  ini.text = await run(['-s','-S','-L', d.token.url]);
+  $('iniPath').value = path; $('iniText').value = ini.text; $('bIniSave').disabled = false;
+  return ini.text;
+}
+async function iniWrite(text){
+  const path = await iniLocate();
+  const stamp = new Date().toLocaleString('sv').replace(/[: ]/g,'-');
+  await desk.fs.mkdir(DIR + '/backups', {recursive:true});
+  if (ini.text != null) await desk.fs.writeFile(`${DIR}/backups/Game-${stamp}.ini`, ini.text, 'utf8');
+  await desk.fs.writeFile(DIR + '/upload.ini', text, 'utf8');
+  const dir = path.slice(0, path.lastIndexOf('/')), name = path.slice(path.lastIndexOf('/') + 1);
+  const d = await api('POST', fsPath('upload'), {path:dir, file:name});
+  const out = await run(['-s','-S','-X','POST','-H','Content-Type: application/binary','-H','token: ' + d.token.token,'--data-binary','@' + home + '/.ark-server-control/upload.ini', d.token.url]);
+  if (/"status"\s*:\s*"error"/.test(out)) throw new Error('Nitrado refused the Game.ini upload.');
+  ini.text = text; $('iniText').value = text;
+}
+// Merge changes into the [/script/shootergame.shootergamemode] section
+function iniMerge(text, {set = {}, lines = [], remove = []} = {}){
+  const crlf = /\r\n/.test(text), L = (text || '').replace(/\r\n/g,'\n').split('\n');
+  let s = L.findIndex(l => l.trim().toLowerCase() === SEC);
+  if (s < 0){ while (L.length && L[L.length-1].trim() === '') L.pop(); if (L.length) L.push(''); L.push(SEC); s = L.length - 1; }
+  let e = s + 1; while (e < L.length && !/^\s*\[/.test(L[e])) e++;
+  const keyOf = l => (l.split('=')[0] || '').trim().toLowerCase();
+  const idOf = l => (l.match(/(ItemClassString|SupplyCrateClassString|EngramClassName|DinoNameTag|DinoClassString|NPCClassString)\s*=\s*"?([^",)\s]+)/i) || [])[2]?.toLowerCase();
+  let body = L.slice(s + 1, e).filter(l => l.trim() !== '');
+  const rm = remove.map(k => k.toLowerCase());
+  body = body.filter(l => !rm.includes(keyOf(l)));
+  for (const [k, v] of Object.entries(set)){ body = body.filter(l => keyOf(l) !== k.toLowerCase()); body.push(`${k}=${v}`); }
+  for (const line of lines){ const k = keyOf(line), id = idOf(line); body = body.filter(l => !(keyOf(l) === k && (id ? idOf(l) === id : l.trim() === line.trim()))); body.push(line.trim()); }
+  const out = [...L.slice(0, s + 1), ...body, ...(e < L.length ? ['', ...L.slice(e)] : [''])];
+  return out.join(crlf ? '\r\n' : '\n');
+}
+function diffHtml(a, b){
+  const A = (a || '').replace(/\r\n/g,'\n').split('\n').map(l => l.trim()).filter(Boolean), B = (b || '').replace(/\r\n/g,'\n').split('\n').map(l => l.trim()).filter(Boolean);
+  const sa = new Set(A), sb = new Set(B);
+  const del = A.filter(l => !sb.has(l)), add = B.filter(l => !sa.has(l));
+  if (!del.length && !add.length) return '';
+  return `<div class="diff"><h3>Game.ini changes</h3>${del.map(l => `<div class="del">− ${esc(l)}</div>`).join('')}${add.map(l => `<div class="add">+ ${esc(l)}</div>`).join('')}</div>`;
 }
 
 async function boot(){
@@ -204,7 +282,7 @@ async function boot(){
   try {
     home = await desk.os.homedir();
     if (!(await desk.fs.exists(DIR + '/auth.txt'))){ setStatus('', 'Not connected'); return; }
-    const cfg = JSON.parse(await desk.fs.readFile(DIR + '/config.json','utf8').catch(() => '{}'));
+    cfg = JSON.parse(await desk.fs.readFile(DIR + '/config.json','utf8').catch(() => '{}'));
     svcId = cfg.serviceId;
     if (svcId) await load(); else await listServices();
   } catch (e){ setStatus('off','Not connected'); say('setupMsg', e.message, true); }
@@ -218,7 +296,7 @@ async function listServices(){
   $('svc').innerHTML = list.map(s => `<option value="${esc(s.id)}">${esc(s.details?.name || s.details?.game || 'Server')} (#${esc(s.id)})</option>`).join('');
   show('pick','foot'); setStatus('', 'Pick a server');
 }
-const saveCfg = () => desk.fs.writeFile(DIR + '/config.json', JSON.stringify({serviceId: svcId}), 'utf8');
+const saveCfg = () => { cfg.serviceId = svcId; return desk.fs.writeFile(DIR + '/config.json', JSON.stringify(cfg), 'utf8'); };
 
 async function load(){
   setStatus('busy','Loading…');
@@ -229,7 +307,7 @@ async function load(){
   setStatus(st === 'started' ? 'on' : st === 'stopped' || st === 'suspended' ? 'off' : 'busy', label);
   $('srvName').textContent = gs.settings?.config?.ServerName || gs.query?.server_name || 'My ARK server';
   $('game').textContent = [gs.game_human, gs.query?.player_current != null ? `${gs.query.player_current}/${gs.query.player_max} players` : ''].filter(Boolean).join(' · ');
-  show('askCard','allCard','ctl','foot');
+  show('askCard','allCard','iniCard','ctl','foot');
   renderAll();
 }
 
@@ -249,35 +327,74 @@ function renderAll(){
   $('bSaveAll').textContent = Object.keys(edits).length ? `Save ${Object.keys(edits).length} and restart` : 'Save and restart';
 }
 
-async function applyAndRestart(changes, msgEl){
+async function applyAndRestart(changes, msgEl, iniNext){
   setStatus('busy','Saving…');
   let done = 0;
   try {
     for (const c of changes){ await api('POST', `/services/${svcId}/gameservers/settings`, {category:c.cat, key:c.key, value:c.val}); done++; }
+    if (iniNext != null){ setStatus('busy','Writing Game.ini…'); await iniWrite(iniNext); }
     await api('POST', `/services/${svcId}/gameservers/restart`, {message:'Settings changed from ARK Server Control'});
-    say(msgEl, `Saved ${done} setting${done===1?'':'s'} and restarted the server. It takes a few minutes to come back online.`);
+    const parts = [done ? `${done} setting${done===1?'':'s'}` : '', iniNext != null ? 'Game.ini (old copy backed up on this PC)' : ''].filter(Boolean).join(' and ');
+    say(msgEl, `Saved ${parts} and restarted the server. It takes a few minutes to come back online.`);
     setTimeout(() => load().catch(() => {}), 4000);
-  } catch (e){ say(msgEl, `Saved ${done} of ${changes.length}. Stopped because: ${e.message}`, true); load().catch(() => {}); }
+  } catch (e){ say(msgEl, `Saved ${done} of ${changes.length} settings${iniNext != null ? '; Game.ini may not be saved' : ''}. Stopped because: ${e.message}`, true); load().catch(() => {}); }
 }
 
 async function preview(){
   const text = $('ask').value.trim();
   if (!text) return;
-  if (!sample){ say('askMsg','Plain-English changes need Claude, which isn\'t available here. Use All settings below instead.', true); return; }
-  $('bAsk').disabled = true; $('askState').textContent = 'Working out the settings…'; say('askMsg',''); $('preview').hidden = true;
+  if (!sample){ say('askMsg','Plain-English changes need Claude, which isn\'t available here. Use All settings or Game.ini below instead.', true); return; }
+  $('bAsk').disabled = true; say('askMsg',''); $('preview').hidden = true; iniPlan = null;
   const all = flat();
+  let iniText = null, iniErr = '';
+  $('askState').textContent = 'Reading Game.ini…';
+  try { iniText = await iniRead(); } catch (e){ iniErr = e.message; }
+  $('askState').textContent = 'Working out the changes…';
   const listing = all.map(s => `${s.cat}.${s.key} = ${secret(s.key) ? '(hidden)' : s.val}`).join('\n');
-  const prompt = `You configure an ARK game server hosted on Nitrado (${gs.game_human || 'ARK'}). These are its current settings as category.key = value:\n${listing}\n\nThe owner asks: "${text}"\n\nPick the settings to change. Use ONLY category/key pairs from the list above, exactly as written. Multipliers are numbers like 2.0; booleans are "true"/"false" unless the list shows another format for that key. Keep values in the same format as the current value. If something asked can't be done with these settings, say so in note. Reply as JSON: {"changes":[{"category":"...","key":"...","value":"...","why":"short reason"}],"note":"one short sentence or empty"}`;
+  const iniPart = iniText != null ? `\n\nCurrent Game.ini file:\n"""\n${iniText.slice(0, 20000)}\n"""` : '\n\nGame.ini could not be read, so do not propose Game.ini changes.';
+  const prompt = `You configure an ARK game server hosted on Nitrado. Game: ${gs.game_human || 'ARK'} (Nitrado game id "${gs.game || ''}"; "arkxb" means the Xbox / Windows 10 crossplay version of ARK: Survival Evolved).
+
+Panel settings (category.key = value):
+${listing}${iniPart}
+
+The owner asks: "${text}"
+
+Plan the changes.
+1. Use a panel setting whenever one fits, using ONLY category/key pairs from the list, exactly as written, keeping each value's existing format (e.g. "true"/"false" vs "1"/"0").
+2. For anything no panel setting covers, use Game.ini lines for the [/script/shootergame.shootergamemode] section, with real ARK: Survival Evolved keys and blueprint class names, e.g. bAutoUnlockAllEngrams, ExplorerNoteXPMultiplier, KillXPMultiplier, BabyImprintAmountMultiplier, BabyCuddleIntervalMultiplier, ConfigOverrideItemMaxQuantity=(ItemClassString="...",Quantity=(MaxItemQuantity=100,bIgnoreMultiplier=true)), ConfigOverrideSupplyCrateItems=(...). Put single-value keys in "set"; put repeatable keys (one line per item or crate) in "lines". Do not change Game.ini keys the request doesn't mention, and don't duplicate a panel setting in Game.ini.
+3. If something truly can't be done in ARK, or may not work on this platform, say so in note. For a target like "2 hour mating cooldown", pick the closest multiplier and say what range it gives.
+4. Never touch passwords unless asked.
+
+Reply as JSON only:
+{"changes":[{"category":"...","key":"...","value":"...","why":"short reason"}],
+ "gameini":{"set":{"Key":"value"},"lines":["Key=(...)"],"remove":[]},
+ "explain":["one short line per Game.ini change, saying what it does"],
+ "note":"one or two short sentences, or empty"}`;
   try {
-    const r = await sample.json(prompt, {modelTier:'default'});
+    const r = await sample.json(prompt, {modelTier:'complex'});
     const known = new Map(all.map(s => [s.cat + '|' + s.key, s]));
     plan = (r?.changes || []).filter(c => known.has(c.category + '|' + c.key)).map(c => ({cat:c.category, key:c.key, val:String(c.value), old:known.get(c.category+'|'+c.key).val, why:c.why || ''})).filter(c => c.val !== c.old);
-    $('note').textContent = r?.note || '';
-    if (!plan.length){ say('askMsg', r?.note || 'No setting changes needed for that. Try wording it differently.'); return; }
+    const g = r?.gameini || {};
+    const hasIni = iniText != null && (Object.keys(g.set || {}).length || (g.lines || []).length || (g.remove || []).length);
+    let notes = [r?.note || ''];
+    if (hasIni){
+      const next = iniMerge(iniText, {set:g.set || {}, lines:(g.lines || []).map(String), remove:(g.remove || []).map(String)});
+      if (next.trim() !== iniText.trim()){
+        iniPlan = {old:iniText, next};
+        // Nitrado only keeps hand-edited Game.ini lines with Expert mode on
+        const ex = all.find(s => /expert/i.test(s.key));
+        if (ex && !/^(true|1|yes|on)$/i.test(ex.val) && !plan.some(c => c.key === ex.key)) plan.unshift({cat:ex.cat, key:ex.key, val:/^(0|1)$/.test(ex.val) ? '1' : 'true', old:ex.val, why:'Needed so Nitrado keeps your Game.ini changes'});
+        if (!ex) notes.push('Check that Expert mode is on in Nitrado\'s panel, or Nitrado may overwrite these Game.ini lines.');
+      }
+    }
+    if (iniErr) notes.push('Game.ini: ' + iniErr);
+    $('note').textContent = notes.filter(Boolean).join(' ');
+    if (!plan.length && !iniPlan){ say('askMsg', $('note').textContent || 'No changes needed for that. Try wording it differently.'); return; }
     $('chgList').innerHTML = plan.map(c => `<div class="chg"><b>${esc(nice(c.key))}</b><span class="old">${secret(c.key)?'••••':esc(c.old||'—')}</span><span aria-hidden="true">→</span><span class="new">${secret(c.key)?'••••':esc(c.val)}</span>${c.why?`<small>${esc(c.why)}</small>`:''}</div>`).join('');
+    $('iniDiff').innerHTML = iniPlan ? diffHtml(iniPlan.old, iniPlan.next) + ((r?.explain || []).length ? `<ul class="small muted">${r.explain.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '') : '';
     $('preview').hidden = false;
   } catch (e){
-    say('askMsg', e?.code === 'not_granted' ? 'Claude access wasn\'t allowed. Use All settings below instead.' : e?.code === 'rate_limited' ? 'Too many requests. Try again in a minute.' : 'Couldn\'t work that out: ' + (e?.message || e), true);
+    say('askMsg', e?.code === 'not_granted' ? 'Claude access wasn\'t allowed. Use All settings or Game.ini below instead.' : e?.code === 'rate_limited' ? 'Too many requests. Try again in a minute.' : 'Couldn\'t work that out: ' + (e?.message || e), true);
   } finally { $('bAsk').disabled = false; $('askState').textContent = ''; }
 }
 
@@ -293,12 +410,23 @@ $('tokForm').onsubmit = async ev => {
     await listServices(); say('setupMsg','');
   } catch (e){ say('setupMsg', e.message.startsWith('EPERM') ? 'This app needs full access to save your token. Allow it when asked, or turn it on in the app\'s Permissions.' : e.message, true); }
 };
-$('bPick').onclick = async () => { svcId = $('svc').value; await saveCfg(); load().catch(e => say('askMsg', e.message, true)); };
+$('bPick').onclick = async () => { svcId = $('svc').value; ini = {path:null,text:null}; delete cfg.iniPath; await saveCfg(); load().catch(e => say('askMsg', e.message, true)); };
 $('chips').onclick = e => { if (e.target.tagName === 'BUTTON'){ $('ask').value = e.target.textContent; $('ask').focus(); } };
 $('bAsk').onclick = preview;
 $('ask').onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) preview(); };
 $('bCancel').onclick = () => { $('preview').hidden = true; plan = []; };
-$('bApply').onclick = async () => { $('bApply').disabled = true; await applyAndRestart(plan, 'askMsg'); $('preview').hidden = true; $('ask').value = ''; $('bApply').disabled = false; };
+$('bApply').onclick = async () => { $('bApply').disabled = true; await applyAndRestart(plan, 'askMsg', iniPlan?.next); $('preview').hidden = true; $('ask').value = ''; iniPlan = null; $('bApply').disabled = false; };
+$('bIniLoad').onclick = async () => {
+  const p = $('iniPath').value.trim();
+  if (p && p !== ini.path){ ini.path = null; cfg.iniPath = p; }
+  $('iniState').textContent = 'Loading…'; say('iniMsg','');
+  try { await iniRead(); await saveCfg(); } catch (e){ say('iniMsg', e.message, true); } finally { $('iniState').textContent = ''; }
+};
+$('bIniSave').onclick = async () => {
+  const next = $('iniText').value;
+  if (ini.text != null && next === ini.text){ say('iniMsg','No changes to save.'); return; }
+  $('bIniSave').disabled = true; await applyAndRestart([], 'iniMsg', next); $('bIniSave').disabled = false;
+};
 $('find').oninput = renderAll;
 $('setList').oninput = e => {
   const id = e.target.dataset.id; if (!id) return;
@@ -322,7 +450,7 @@ $('bStop').onclick = async () => {
 $('bRefresh').onclick = () => load().catch(e => say('askMsg', e.message, true));
 $('bForget').onclick = async () => {
   try { await desk.shell.trashItem(DIR); } catch {}
-  gs = null; svcId = null; setStatus('', 'Not connected'); $('srvName').textContent = 'ARK Server Control'; $('game').textContent = ''; show('setup');
+  gs = null; svcId = null; cfg = {}; ini = {path:null,text:null}; setStatus('', 'Not connected'); $('srvName').textContent = 'ARK Server Control'; $('game').textContent = ''; show('setup');
 };
 
 boot().catch(e => { setStatus('off','Error'); show('setup'); say('setupMsg', e.message, true); });
